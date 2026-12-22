@@ -5,6 +5,7 @@
 """
 
 import os
+from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
 from dotenv import load_dotenv
@@ -46,7 +47,7 @@ class CrawlerConfig:
         "TARGET_URL",
         "https://www.qdygcg.com/web-portal/#/trade-info?purchaseProjectType=&noticeType=&tradePatternId=&publishTime="
     )
-    MAX_PAGES = int(os.getenv("MAX_PAGES", "10"))
+    MAX_PAGES = int(os.getenv("MAX_PAGES", "100"))
     PAGE_LOAD_TIMEOUT = int(os.getenv("PAGE_LOAD_TIMEOUT", "120"))
     ELEMENT_WAIT_TIMEOUT = int(os.getenv("ELEMENT_WAIT_TIMEOUT", "30"))
     PAGE_NAVIGATION_TIMEOUT = int(os.getenv("PAGE_NAVIGATION_TIMEOUT", "15"))
@@ -55,10 +56,10 @@ class CrawlerConfig:
 
 
 class FilterConfig:
-    KEYWORDS = os.getenv(
+    KEYWORDS = [word.strip() for word in os.getenv(
         "FILTER_KEYWORDS",
         "造价,审计,决算,财务,预算"
-    ).split(",")
+    ).replace("，", ",").split(",") if word.strip()]
 
 
 class DingTalkConfig:
@@ -77,3 +78,15 @@ class AppPaths:
     def ensure_dirs(cls):
         cls.DATA_DIR.mkdir(parents=True, exist_ok=True)
         cls.LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def chinaNow():
+    return datetime.now(timezone(timedelta(hours=8)))
+
+
+class GeminiConfig:
+    ENABLED = os.getenv("AI_ENABLED", "false").lower() == "true"
+    KEY = os.getenv("GEMINI_API_KEY", "").strip()
+    MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
+    MAX_CALLS = int(os.getenv("AI_MAX_CALLS", "15"))
+    MAX_DETAILS = int(os.getenv("AI_MAX_DETAILS", "8"))

@@ -1,95 +1,68 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-主入口 - 编排爬虫、解析、筛选、去重和通知发送
-"""
-
 import logging
-from datetime import datetime
+import sys
 
-from config import CrawlerConfig, DingTalkConfig, setup_logging
-from crawler import get_all_pages_html
-from parser import parse_projects, filter_projects
-from dedup import filter_new_projects
-from dingtalk_notifier import send_project_notifications
+from config import CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
+from crawler import crawl
+from dedup import loadHistory, saveHistory, unseen
+from dingtalk_notifier import batches, sendBatch, sendStatus
+from gemini import selectProjects
 
 logger = logging.getLogger(__name__)
 
 
-def _check_config():
-    """启动时检查关键配置"""
-    errors = []
-    if not DingTalkConfig.WEBHOOK_URL:
-        errors.append("DINGTALK_WEBHOOK_URL 为空")
-    if not DingTalkConfig.SECRET:
-        errors.append("DINGTALK_SECRET 为空")
-    if not CrawlerConfig.TARGET_URL:
-        errors.append("TARGET_URL 为空")
-    if errors:
-        for e in errors:
-            logger.error(f"配置缺失: {e}")
-        logger.error("请检查 .env 文件是否存在以及内容是否正确")
-        logger.error(f".env 文件路径应为: {DingTalkConfig.__module__}")
-        return False
+def deliver(state, selected):
+    # The public state branch only needs public metadata to replay a failed message.
+    pending = state["pending"]
+    messages = dict(pending)
+    for item in selected:
+        key = item["id"]
+        pending[key] = {k: item[k] for k in (
+            "id", "name", "owner", "date", "code", "url", "deadline", "registration", "download"
+        )}
+        messages[key] = item
+    saveHistory(state)
+    for batch in batches(messages.values()):
+        if not sendBatch(batch):
+            return False
+        for item in batch:
+            key = item["id"]
+            state["sent"][key] = chinaNow().date().isoformat()
+            del pending[key]
+        saveHistory(state)
     return True
 
 
+def run():
+    state = loadHistory()
+    if state["pending"] and not deliver(state, []):
+        return 1
+    projects, complete = crawl()
+    candidates = unseen(projects, state)
+    selected = selectProjects(candidates, state["ignored"])
+    logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
+    if not deliver(state, selected):
+        return 1
+    if not complete:
+        sendStatus(f"采集不完整，已获取 {len(projects)} 条公告。请检查翻页和 MAX_PAGES。")
+        return 1
+    if not selected and not sendStatus(f"近三天共检查 {len(projects)} 条采购公告，本轮无新增匹配。"):
+        return 1
+    return 0
+
+
 def main():
-    """主函数"""
     setup_logging()
-    logger.info("=" * 50)
-    logger.info("阳光平台监控任务启动")
-    logger.info("=" * 50)
-
-    # 检查关键配置
-    if not _check_config():
-        logger.error("配置检查未通过，退出")
-        return
-
+    if not (DingTalkConfig.WEBHOOK_URL and DingTalkConfig.SECRET and FilterConfig.KEYWORDS
+            and CrawlerConfig.TARGET_URL and CrawlerConfig.MAX_PAGES > 0):
+        logger.error("Invalid monitor configuration")
+        return 1
     try:
-        # 1. 获取 HTML
-        logger.info(f"目标 URL: {CrawlerConfig.TARGET_URL}")
-        result = get_all_pages_html(CrawlerConfig.TARGET_URL)
-        html_content, id_map = result if isinstance(result, tuple) else (result, {})
-
-        if not html_content or len(html_content) < 100:
-            logger.error("未能获取有效页面内容")
-            send_project_notifications([], is_crawler_failure=True)
-            return
-
-        logger.info(f"获取 HTML 成功，长度: {len(html_content)}，ID映射: {len(id_map)} 条")
-
-        # 2. 解析项目
-        projects = parse_projects(html_content, id_map=id_map)
-        logger.info(f"解析出 {len(projects)} 个项目")
-
-        # 3. 关键词筛选
-        filtered = filter_projects(projects)
-        logger.info(f"关键词筛选后: {len(filtered)} 个项目")
-
-        # 4. 去重
-        new_projects = filter_new_projects(filtered)
-        logger.info(f"去重后新项目: {len(new_projects)} 个")
-
-        # 5. 发送通知（只在有匹配的新项目时才通知，避免刷屏）
-        if new_projects:
-            logger.info(f"发送 {len(new_projects)} 个新项目通知")
-            success = send_project_notifications(new_projects, is_crawler_failure=False)
-            logger.info(f"钉钉通知发送 {'成功' if success else '失败'}")
-        else:
-            logger.info("无新项目，发送完成通知")
-            success = send_project_notifications([], is_crawler_failure=False)
-            logger.info(f"钉钉完成通知发送 {'成功' if success else '失败'}")
-
-    except Exception as e:
-        logger.error(f"任务执行异常: {e}", exc_info=True)
-        try:
-            send_project_notifications([], is_crawler_failure=True)
-        except Exception:
-            logger.error("异常通知发送也失败")
-
-    logger.info("监控任务结束")
+        return run()
+    except Exception:
+        logger.exception("Monitor failed")
+        sendStatus("监控异常，采集或通知可能不完整，请核查运行日志。")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
