@@ -46,6 +46,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
           AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS || '15' }}
+          AI_DETAIL_RESERVE: ${{ vars.AI_DETAIL_RESERVE || '5' }}
           AI_MAX_DETAILS: ${{ vars.AI_MAX_DETAILS || '8' }}
         run: python src/main.py
       - name: Save pending and delivered notifications

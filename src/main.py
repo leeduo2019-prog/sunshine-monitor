@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 
 from config import CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
@@ -24,6 +25,8 @@ def deliver(state, selected):
     for batch in batches(messages.values()):
         if not sendBatch(batch):
             return False
+        logger.info("DingTalk confirmed notices=%d summaries=%d",
+                    len(batch), sum(bool(p.get("summary")) for p in batch))
         for item in batch:
             key = item["id"]
             state["sent"][key] = chinaNow().date().isoformat()
@@ -38,7 +41,10 @@ def run():
         return 1
     projects, complete = crawl()
     candidates = unseen(projects, state)
-    selected = selectProjects(candidates, state["ignored"])
+    sample = None
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        sample = next((p for p in projects if p["id"] in state["sent"] and p.get("body")), None)
+    selected = selectProjects(candidates, state["ignored"], sample)
     logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
     if not deliver(state, selected):
         return 1

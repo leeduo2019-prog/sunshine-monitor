@@ -21,6 +21,13 @@ def notice(key="1", name="工程审计服务"):
                              noticeType=1, publishStatus=1, remarks="<p>预算20万元</p>"))
 
 
+def response(value):
+    result = Mock(status_code=200)
+    result.json.return_value = {"candidates": [{"finishReason": "STOP", "content": {
+        "parts": [{"text": json.dumps(value)}]}}]}
+    return result
+
+
 class MonitorTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -29,7 +36,7 @@ class MonitorTests(unittest.TestCase):
             patch.object(AppPaths, "HISTORY_FILE", Path(tmp.name) / "state.json"),
             patch.multiple(DingTalkConfig, WEBHOOK_URL="https://example.invalid/?token=test", SECRET="test"),
             patch.object(FilterConfig, "KEYWORDS", ["审计"]),
-            patch.multiple(GeminiConfig, ENABLED=True, KEY="fake", MAX_CALLS=5, MAX_DETAILS=2),
+            patch.multiple(GeminiConfig, ENABLED=True, KEY="fake", MAX_CALLS=5, MAX_DETAILS=2, DETAIL_RESERVE=2),
             patch("gemini.fillDetails"), patch("gemini.time.sleep"),
         ]:
             target.start()
@@ -81,7 +88,7 @@ class MonitorTests(unittest.TestCase):
 
     @patch("gemini.requests.post")
     def testLimit(self, post):
-        post.return_value.status_code = 429
+        post.return_value = Mock(status_code=429, headers={"Retry-After": "120"})
         self.assertEqual(len(gemini.selectProjects([notice(), notice("2", "家具")], {})), 1)
         self.assertEqual(post.call_count, 1)
 
@@ -94,11 +101,6 @@ class MonitorTests(unittest.TestCase):
 
     @patch("gemini.requests.post")
     def testSemanticAndEvidence(self, post):
-        def response(value):
-            result = Mock(status_code=200)
-            result.json.return_value = {"candidates": [{"finishReason": "STOP", "content": {
-                "parts": [{"text": json.dumps(value)}]}}]}
-            return result
         post.side_effect = [response([2, 0, 0]), response({
             "summary": "投资评审服务", "budget": "预算20万元", "qualification": "虚构条件"
         })]
@@ -147,3 +149,53 @@ class MonitorTests(unittest.TestCase):
             projects, complete = crawler.crawl()
         self.assertTrue(complete)
         self.assertEqual(len(projects), 2)
+
+    @patch("gemini.requests.post")
+    def testRecovery(self, post):
+        post.side_effect = [Mock(status_code=503, headers={}), gemini.requests.Timeout(),
+                            response([2]), response({"summary": "财务审计"})]
+        result = gemini.selectProjects([notice()], {})
+        self.assertEqual(result[0]["summary"], "财务审计")
+        self.assertEqual(post.call_count, 4)
+
+    @patch("gemini.requests.post")
+    def testReservedDetail(self, post):
+        post.side_effect = [Mock(status_code=503, headers={})] * 3 + [
+            response({"summary": "造价审核"})]
+        result = gemini.selectProjects([notice()], {})
+        self.assertEqual(result[0]["summary"], "造价审核")
+        self.assertEqual(post.call_count, 4)
+
+    @patch("gemini.requests.post")
+    def testTotalBudget(self, post):
+        post.return_value = Mock(status_code=503, headers={})
+        gemini.selectProjects([notice(), notice("2")], {})
+        self.assertEqual(post.call_count, 5)
+
+    @patch("gemini.requests.post")
+    def testRateLimitBackoff(self, post):
+        post.side_effect = [Mock(status_code=429, headers={"Retry-After": "44"}), response([0])]
+        with patch("gemini.time.monotonic", return_value=10), patch("gemini.time.sleep") as sleep:
+            gemini.selectProjects([notice("2", "家具")], {})
+            sleep.assert_called_with(44)
+
+    @patch("gemini.requests.post")
+    def testManualSampleDoesNotResend(self, post):
+        sample = notice()
+        post.return_value = response({"summary": "财务服务"})
+        self.assertEqual(gemini.selectProjects([], {}, sample), [])
+        self.assertNotIn("summary", sample)
+        post.assert_called_once()
+
+    @patch("gemini.requests.post")
+    def testAuthFailure(self, post):
+        post.return_value.status_code = 403
+        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+        post.assert_called_once()
+
+    @patch("gemini.requests.post")
+    def testThreeRetries(self, post):
+        GeminiConfig.MAX_DETAILS = 0
+        post.return_value = Mock(status_code=503, headers={})
+        gemini.selectProjects([notice()], {})
+        self.assertEqual(post.call_count, 4)
