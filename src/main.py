@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import os
 import sys
@@ -45,15 +46,31 @@ def deliver(state, selected):
     return True
 
 
+# Only this ordered pre-migration snapshot has delivery logs supporting this split.
+LEGACY_SNAPSHOT = "b87ea5fcb3d17629489c4132a036d0a41c849908b52fb4f8d02812b00a88409f"
+
+
+def migrationIds(state):
+    ids = list(state["sent"])
+    if hashlib.sha256(",".join(ids).encode()).hexdigest() != LEGACY_SNAPSHOT:
+        return []
+    # Runs 51000686391 and 51001591779 delivered 20 plain notices, then 7 summaries and 9 plain notices.
+    return ids[27:] + ids[:20]
+
+
 def restoreBacklog(state, projects):
     current = {item["id"]: item for item in projects}
     queue = state["backlog"]
     # Pre-migration history lacks summary flags. Only seed explicitly verified IDs.
+    seeds = migrationIds(state) if not state.get("migrationDone") else []
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        for key in os.getenv("BACKFILL_IDS", "").split(","):
-            key = key.strip()
-            if key in current and key in state["sent"] and key not in state["summarized"]:
-                queue.setdefault(key, metadata(current[key]))
+        seeds.extend(os.getenv("BACKFILL_IDS", "").split(","))
+    for key in seeds:
+        key = key.strip()
+        if key in current and key in state["sent"] and key not in state["summarized"]:
+            queue.setdefault(key, metadata(current[key]))
+    if seeds:
+        state["migrationDone"] = True
     saveHistory(state)
     logger.info("Analysis queue start=%d", len(queue))
     return [dict(current.get(key, item)) for key, item in queue.items()]
@@ -93,7 +110,8 @@ def run():
     backlog = restoreBacklog(state, projects)
     sample = None
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        sample = next((p for p in projects if p["id"] in state["sent"] and p.get("body")), None)
+        sample = next((p for p in projects if p["id"] in state["sent"]
+                       and p["id"] not in state["summarized"] and p.get("body")), None)
     selected = selectProjects(candidates, state["ignored"], sample, backlog)
     logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
     if not deliver(state, selected) or not supplement(state, backlog):

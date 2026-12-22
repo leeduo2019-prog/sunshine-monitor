@@ -231,6 +231,20 @@ class MonitorTests(unittest.TestCase):
         main.supplement(state, items)
         self.assertEqual(list(loadHistory()["backlog"]), ["2", "1"])
 
+    def testMigrationGuard(self):
+        import hashlib
+        ids = [str(i) for i in range(36)]
+        state = loadHistory()
+        state["sent"] = dict.fromkeys(ids, chinaNow().date().isoformat())
+        self.assertEqual(main.migrationIds(state), [])
+        digest = hashlib.sha256(",".join(ids).encode()).hexdigest()
+        with patch.object(main, "LEGACY_SNAPSHOT", digest):
+            rows = [notice(i) for i in ids]
+            backlog = main.restoreBacklog(state, rows)
+            self.assertEqual([p["id"] for p in backlog], ids[27:] + ids[:20])
+            state["backlog"].clear()
+            self.assertFalse(main.restoreBacklog(state, rows))
+
     def testSizeLimit(self):
         items = [dict(notice(str(i)), body="文" * 9000) for i in range(3)]
         self.assertEqual(len(list(gemini.detailGroups(items))), 3)
@@ -264,6 +278,7 @@ class MonitorTests(unittest.TestCase):
     @patch("main.sendBatch", return_value=True)
     @patch("main.crawl")
     @patch("gemini.requests.post")
+    @patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch", "BACKFILL_IDS": ""})
     def testCrossRun(self, post, crawl, send, status):
         crawl.return_value = ([notice()], True)
         post.side_effect = [response([2]), response({}), response({"summary": "成功"})]
@@ -271,5 +286,6 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(main.run(), 0)
         self.assertEqual(main.run(), 0)
         self.assertEqual(send.call_count, 2)
+        self.assertEqual(post.call_count, 3)
         self.assertTrue(send.call_args.args[0][0]["supplement"])
         self.assertIn("1", loadHistory()["summarized"])
