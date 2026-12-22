@@ -16,6 +16,13 @@ import slot
 
 
 class SlotTests(unittest.TestCase):
+    def testPaginationRetries(self):
+        from crawler import pageSize
+        sizes = [10, 20, 50, 100]
+        self.assertEqual([pageSize(sizes, 474, 100, i) for i in range(3)], [100, 50, 20])
+        self.assertEqual(pageSize(sizes, 474, 5, 1), 100)
+        self.assertEqual(pageSize(sizes, 1200, 5, 1), 100)
+
     def testBoundaries(self):
         for hour, expected in [(0, "21-21"), (7, "21-21"), (8, "22-08"), (11, "22-08"),
                                (12, "22-12"), (16, "22-16"), (21, "22-21")]:

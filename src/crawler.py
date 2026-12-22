@@ -37,7 +37,13 @@ def readPage(driver, number, previous=()):
     return WebDriverWait(driver, timeout, poll_frequency=0.4).until(ready)
 
 
-def collect(driver, limit):
+def pageSize(sizes, total, limit, attempt):
+    # Changing page boundaries on retries can recover rows tied on the sort key.
+    choices = sorted({size for size in sizes if size * limit >= total}, reverse=True)
+    return choices[attempt % len(choices)] if choices else max(sizes)
+
+
+def collect(driver, limit, attempt=0):
     driver.get(Config.TARGET_URL)
     readPage(driver, 1)
     for label in ("采购公告", "近三天"):
@@ -60,9 +66,10 @@ def collect(driver, limit):
         lambda d: [e for e in d.find_elements(By.CSS_SELECTOR, ".el-select-dropdown__item")
                    if e.is_displayed() and "条/页" in e.text]
     )
-    largest = max(choices, key=lambda e: int(e.text.split("条")[0]))
-    size = int(largest.text.split("条")[0])
-    largest.click()
+    options = {int(e.text.split("条")[0]): e for e in choices}
+    size = pageSize(options, int(data["total"]), limit, attempt)
+    logger.info("Scan attempt %d with page size %d", attempt + 1, size)
+    options[size].click()
     WebDriverWait(driver, Config.ELEMENT_WAIT_TIMEOUT).until(
         lambda d: (d.execute_script(SNAPSHOT) or {}).get("size") == size
     )
@@ -103,7 +110,7 @@ def crawl():
         try:
             with webdriver.Chrome(options=options) as driver:
                 driver.set_page_load_timeout(Config.PAGE_LOAD_TIMEOUT)
-                items, complete = collect(driver, Config.MAX_PAGES)
+                items, complete = collect(driver, Config.MAX_PAGES, attempt - 1)
                 collected.update((item["id"], item) for item in items)
                 if complete or attempt == Config.MAX_RETRIES:
                     return list(collected.values()), complete
