@@ -90,4 +90,5 @@ class GeminiConfig:
     MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     MAX_CALLS = int(os.getenv("AI_MAX_CALLS", "15"))
     DETAIL_RESERVE = int(os.getenv("AI_DETAIL_RESERVE", "5"))
-    MAX_DETAILS = int(os.getenv("AI_MAX_DETAILS", "8"))
+    MAX_DETAILS = int(os.getenv("AI_MAX_DETAILS", "16"))
+    BATCH_SIZE = min(4, max(1, int(os.getenv("AI_BATCH_SIZE", "3"))))

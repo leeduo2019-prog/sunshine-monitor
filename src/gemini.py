@@ -111,38 +111,106 @@ def publicText(text):
     return re.sub(r"\S+@\S+|1[3-9]\d{9}|0\d{2,3}[- ]?\d{7,8}|https?://\S+", " ", text)[:10000]
 
 
-def analyze(client, item):
-    body = publicText(item.get("body", ""))
-    if not body:
-        return
-    result = client.ask(ANALYZE, body, DETAIL_SCHEMA)
+BATCH_PROMPT = ANALYZE + """
+输入为多个独立公告的数组。逐条处理，每条返回一个对象，保留整数 index。
+不得混用不同公告的事实。每个摘要必须仅依据对应正文。"""
+BATCH_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {**DETAIL_SCHEMA["properties"], "index": {"type": "INTEGER"}},
+        "required": ["index", *FIELDS],
+    },
+}
+MAX_BATCH_CHARS = 16000
+
+
+def detailGroups(items):
+    group = []
+    size = 0
+    for item in items:
+        body = publicText(item.get("body", "")).strip()
+        if not body:
+            continue
+        if group and (len(group) >= Config.BATCH_SIZE or size + len(body) > MAX_BATCH_CHARS):
+            yield group
+            group = []
+            size = 0
+        group.append((item, body))
+        size += len(body)
+    if group:
+        yield group
+
+
+def applyAnalysis(item, body, result):
     if not isinstance(result, dict):
         return
-    for field in FIELDS:
+    summary = result.get("summary")
+    if not isinstance(summary, str) or not 0 < len(summary.strip()) <= 160:
+        return
+    item["summary"] = summary.strip()
+    for field in ("budget", "qualification"):
         value = result.get(field)
-        if isinstance(value, str) and value and len(value) <= 160:
-            if field == "summary" or value in body:
-                item[field] = value
+        if isinstance(value, str) and value.strip() and len(value) <= 160 and value in body:
+            item[field] = value
 
 
-def selectProjects(items, ignored, sample=None):
+def analyzeGroup(client, group):
+    if len(group) == 1:
+        item, body = group[0]
+        applyAnalysis(item, body, client.ask(ANALYZE, body, DETAIL_SCHEMA))
+        return
+    payload = [{"index": i, "body": body} for i, (_, body) in enumerate(group)]
+    results = client.ask(BATCH_PROMPT, payload, BATCH_SCHEMA)
+    if not isinstance(results, list):
+        return
+    # Never infer identity from response order or accept ambiguous duplicate indexes.
+    indexed = {}
+    for result in results:
+        index = result.get("index") if isinstance(result, dict) else None
+        if type(index) is int and 0 <= index < len(group):
+            indexed[index] = result if index not in indexed else None
+    for index, (item, body) in enumerate(group):
+        applyAnalysis(item, body, indexed.get(index))
+
+
+def selectProjects(items, ignored, sample=None, backlog=None):
     client = Gemini()
+    backlog = backlog or []
     selected = {p["id"]: p for p in items if matches(p)}
     for item in selected.values():
         item["reason"] = "关键词命中"
     queue = [p for p in items if p["id"] not in ignored or p["id"] in selected]
     classified = 0
     analyzed = []
+    attempted = set()
 
     def enrich(batch):
         if not batch or not client.available("detail"):
             return
         fillDetails(batch)
-        for item in batch:
+        for group in detailGroups(batch):
             if not client.available("detail"):
                 break
-            analyze(client, item)
-            analyzed.append(item)
+            analyzeGroup(client, group)
+            analyzed.extend(p for p, _ in group)
+            logger.info("Gemini batch size=%d valid=%d", len(group),
+                        sum(bool(p.get("summary")) for p, _ in group))
+            attempted.update(p["id"] for p, _ in group)
+        for item in batch:
+            if item["id"] in attempted or not publicText(item.get("body", "")).strip():
+                attempted.add(item["id"])
+                item["_attempted"] = True
+
+    def prioritize():
+        fresh = sorted(selected.values(), key=lambda p: p["reason"] != "AI 推荐")
+        # Alternate so a steady flow of new notices cannot starve older work.
+        ordered = []
+        for i in range(max(len(fresh), len(backlog))):
+            for source in (fresh, backlog):
+                if i < len(source) and source[i]["id"] not in attempted:
+                    ordered.append(source[i])
+        return ordered
 
     for start in range(0, len(queue), BATCH_SIZE):
         if not client.available("classify"):
@@ -164,14 +232,15 @@ def selectProjects(items, ignored, sample=None):
                 item["reason"] = "关键词命中，AI 判断相关性低，请复核"
             else:
                 ignored[key] = chinaNow().date().isoformat()
-        # Analyze one candidate early in case later title batches hit a rate limit.
-        if not analyzed and selected and client.reserve:
-            enrich([min(selected.values(), key=lambda p: p["reason"] != "AI 推荐")])
+        if not attempted and client.reserve:
+            first = prioritize()[:min(Config.BATCH_SIZE, Config.MAX_DETAILS)]
+            if len(first) == Config.BATCH_SIZE:
+                enrich(first)
 
     result = sorted(selected.values(), key=lambda p: p["reason"] != "AI 推荐")
-    limit = max(0, min(Config.MAX_DETAILS - len(analyzed), client.remaining))
-    enrich([p for p in result if p not in analyzed][:limit])
-    if not result and sample and limit and client.available("detail"):
+    limit = max(0, min(Config.MAX_DETAILS - len(attempted), client.remaining * Config.BATCH_SIZE))
+    enrich(prioritize()[:limit])
+    if not result and not backlog and sample and limit and client.available("detail"):
         enrich([sample.copy()])
         logger.info("Manual detail sample only, excluded from notifications")
     logger.info("Gemini calls=%d retries=%d classified=%d/%d semantic_only=%d "

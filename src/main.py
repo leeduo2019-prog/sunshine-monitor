@@ -2,7 +2,7 @@ import logging
 import os
 import sys
 
-from config import CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
+from config import GeminiConfig, CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
 from crawler import crawl
 from dedup import loadHistory, saveHistory, unseen
 from dingtalk_notifier import batches, sendBatch, sendStatus
@@ -11,15 +11,20 @@ from gemini import selectProjects
 logger = logging.getLogger(__name__)
 
 
+def metadata(item):
+    return {k: item[k] for k in (
+        "id", "name", "owner", "date", "code", "url", "deadline", "registration", "download"
+    )}
+
+
 def deliver(state, selected):
-    # The public state branch only needs public metadata to replay a failed message.
     pending = state["pending"]
     messages = dict(pending)
     for item in selected:
         key = item["id"]
-        pending[key] = {k: item[k] for k in (
-            "id", "name", "owner", "date", "code", "url", "deadline", "registration", "download"
-        )}
+        if key in state["sent"]:
+            continue
+        pending[key] = metadata(item)
         messages[key] = item
     saveHistory(state)
     for batch in batches(messages.values()):
@@ -29,30 +34,75 @@ def deliver(state, selected):
                     len(batch), sum(bool(p.get("summary")) for p in batch))
         for item in batch:
             key = item["id"]
-            state["sent"][key] = chinaNow().date().isoformat()
+            today = chinaNow().date().isoformat()
+            state["sent"][key] = today
+            if item.get("summary"):
+                state["summarized"][key] = today
+            elif GeminiConfig.ENABLED and GeminiConfig.KEY and GeminiConfig.MAX_DETAILS > 0:
+                state["backlog"][key] = pending[key]
             del pending[key]
         saveHistory(state)
     return True
 
 
+def restoreBacklog(state, projects):
+    current = {item["id"]: item for item in projects}
+    queue = state["backlog"]
+    # Pre-migration history lacks summary flags. Only seed explicitly verified IDs.
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        for key in os.getenv("BACKFILL_IDS", "").split(","):
+            key = key.strip()
+            if key in current and key in state["sent"] and key not in state["summarized"]:
+                queue.setdefault(key, metadata(current[key]))
+    saveHistory(state)
+    logger.info("Analysis queue start=%d", len(queue))
+    return [dict(current.get(key, item)) for key, item in queue.items()]
+
+
+def supplement(state, backlog):
+    ready = [dict(item, supplement=True) for item in backlog
+             if item.get("summary") and item["id"] in state["backlog"]
+             and item["id"] not in state["summarized"]]
+    # Give untried entries priority over unavailable bodies on the next run.
+    for item in backlog:
+        key = item["id"]
+        if item.get("_attempted") and not item.get("summary") and key in state["backlog"]:
+            state["backlog"][key] = state["backlog"].pop(key)
+    if backlog:
+        saveHistory(state)
+    for batch in batches(ready):
+        if not sendBatch(batch):
+            return False
+        for item in batch:
+            key = item["id"]
+            state["summarized"][key] = chinaNow().date().isoformat()
+            del state["backlog"][key]
+        saveHistory(state)
+        logger.info("DingTalk confirmed supplemental summaries=%d", len(batch))
+    logger.info("Analysis queue remaining=%d", len(state["backlog"]))
+    return True
+
+
 def run():
     state = loadHistory()
-    if state["pending"] and not deliver(state, []):
+    hadPending = bool(state["pending"])
+    if hadPending and not deliver(state, []):
         return 1
     projects, complete = crawl()
     candidates = unseen(projects, state)
+    backlog = restoreBacklog(state, projects)
     sample = None
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
         sample = next((p for p in projects if p["id"] in state["sent"] and p.get("body")), None)
-    selected = selectProjects(candidates, state["ignored"], sample)
+    selected = selectProjects(candidates, state["ignored"], sample, backlog)
     logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
-    if not deliver(state, selected):
+    if not deliver(state, selected) or not supplement(state, backlog):
         return 1
     if not complete:
         sendStatus(f"采集不完整，已获取 {len(projects)} 条公告。请检查翻页和 MAX_PAGES。")
         return 1
-    if not selected and not sendStatus(f"近三天共检查 {len(projects)} 条采购公告，本轮无新增匹配。"):
-        return 1
+    if not selected and not backlog and not hadPending:
+        return 0 if sendStatus(f"近三天共检查 {len(projects)} 条采购公告，本轮无新增匹配。") else 1
     return 0
 
 
