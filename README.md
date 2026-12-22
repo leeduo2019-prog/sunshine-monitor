@@ -1,165 +1,53 @@
-# 阳光平台监控系统
+# 阳光采购公告监控
 
-自动爬取青岛阳光采购平台招标公告，按关键词筛选后发送钉钉通知。
+采集青岛阳光采购平台“采购公告”的近三天列表，按公告 ID 去重，通过钉钉发送新增项目。Gemini 默认为关闭状态。
 
-## 快速开始
+## 本地运行
 
-### 1. 安装依赖
+使用 Python 3.11 或 3.13、Chrome。Selenium Manager 首次运行可能需要下载匹配的驱动。
 
-```bash
-pip install -r requirements.txt
+```powershell
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.venv/Scripts/python.exe -m unittest discover -s tests -v
 ```
 
-### 2. 配置环境变量
+在 .env 填写钉钉机器人地址与加签密钥。执行以下命令会实际发送通知。
 
-复制 `.env.example` 为 `.env` 并填入真实值：
-
-```bash
-cp .env.example .env
+```powershell
+.venv/Scripts/python.exe src/main.py
 ```
 
-编辑 `.env` 文件：
+Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH 中的 Python。建议只启用一个部署环境，避免重复发送。
 
-```ini
-# 钉钉机器人配置
-DINGTALK_WEBHOOK_URL=https://oapi.dingtalk.com/robot/send?access_token=YOUR_TOKEN
-DINGTALK_SECRET=SECxxxxxxxxxxxxxxxxxxxxxxxx
+## GitHub Actions
 
-# 筛选关键词
-FILTER_KEYWORDS=造价,审计,决算,财务,预算
-```
+1. 在 gh-pages 分支保留 data/project_history.json。新部署初始化为空对象 `{}`。旧版名称历史会自动兼容，首次升级前建议备份，旧版本无法直接读取新格式。
+2. 配置 Actions Secrets 中的 DINGTALK_WEBHOOK_URL、DINGTALK_SECRET。授予工作流写入 gh-pages 的权限。
+3. 按需设置下表中同名的 Actions Variables。进入 Actions 手动运行一次会发送真实通知。定时任务使用默认分支，计划北京时间 08、12、16、21 时运行，实际启动可能延迟。
+4. 首次运行可能补发近三天的项目。旧历史只有名称和日期，同名且发布日期不晚于旧通知日的记录会暂时跳过。新记录按公告 ID 去重，保留 30 天。
 
-> ⚠️ **不要将 `.env` 文件提交到版本控制！**
+| 配置 | 默认值 | 用途 |
+|---|---|---|
+| FILTER_KEYWORDS | 造价,审计,决算,财务,预算 | 标题或招标人命中即保留 |
+| MAX_PAGES | 100 | 每轮每次尝试的页数上限，优先采用页面可选的最大分页 |
+| AI_ENABLED | false | 设为 true 且提供密钥后启用 |
+| GEMINI_MODEL | gemini-3.1-flash-lite | Gemini Developer API 模型 ID |
+| AI_MAX_CALLS | 15 | 每轮请求总上限，包含分类和分析，非每日配额 |
+| AI_MAX_DETAILS | 8 | 每轮最多分析的候选正文数，受剩余调用次数限制 |
 
-### 3. 运行
+## Gemini 试用
 
-```bash
-python src/main.py
-```
+先确认[可用地区](https://ai.google.dev/gemini-api/docs/available-regions)、[定价](https://ai.google.dev/gemini-api/docs/pricing)、[额度](https://ai.google.dev/gemini-api/docs/rate-limits)及[数据条款](https://ai.google.dev/gemini-api/terms)。需要免费试用时请选择符合条件、未启用付费的项目。应用内次数控制不能替代计费控制。
 
-## 配置说明
+在 Actions Secrets 配置 GEMINI_API_KEY，在 Variables 设置 AI_ENABLED=true。本地使用 .env。禁止将真实密钥写入仓库。免费层数据可能用于改进产品。只处理适合提交给外部服务的公开信息。正文截断联系方式并过滤常见电话和邮箱，无法保证移除全部个人信息。不得加入非公开投标文件。
 
-所有配置通过 `.env` 文件管理，主要参数：
+- 每批最多 40 个标题，覆盖关键词未命中项。AI 判为低相关的关键词命中项仍保留，标注复核。AI 排除的其他公告 ID 缓存 30 天。调整模型后如需重评，备份后清空状态中的 ignored。
+- 优先使用列表附带的公告正文，缺失时访问详情页。每条最多分析前 10000 字符，不读取附件。预算与资质摘录必须能在输入中逐字找到。AI 摘要请核对原文。
+- 未启用、请求失败、限额或响应异常时保留关键词结果，未分类的非命中项在下轮窗口内继续尝试。分类优先，剩余调用次数可能不足以分析所有入选项目。
+- 公开 gh-pages 仅保存历史日期、公告标识、旧版名称及待发送的公开公告基础字段。补发不含 AI 分析。不要将私有公司资料写入此分支。
 
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `DINGTALK_WEBHOOK_URL` | 钉钉机器人 Webhook | - |
-| `DINGTALK_SECRET` | 钉钉加签密钥 | - |
-| `MAX_PAGES` | 最大爬取页数 | 10 |
-| `MAX_RETRIES` | 爬虫重试次数 | 3 |
-| `FILTER_KEYWORDS` | 筛选关键词（逗号分隔） | 造价,审计,决算,财务,预算 |
+## 运行维护
 
-完整配置项见 `.env.example`。
-
-## 功能特性
-
-- ✅ 自动爬取多页公告
-- ✅ 关键词筛选
-- ✅ 项目去重（避免重复通知）
-- ✅ 失败重试机制
-- ✅ 钉钉通知（成功/失败/无匹配）
-- ✅ 智能等待页面加载
-
-## GitHub Actions 定时监控
-
-无需本地运行，可通过 GitHub Actions 自动定时执行。
-
-### 部署步骤
-
-#### 1. 创建 GitHub 仓库并推送代码
-
-```bash
-git init
-git add .
-git commit -m "feat: 阳光平台监控初始版本"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
-git push -u origin main
-```
-
-#### 2. 创建 `gh-pages` 分支（用于持久化去重数据）
-
-```bash
-git checkout --orphan gh-pages
-mkdir -p data
-echo '{}' > data/project_history.json
-git add data/project_history.json
-git commit -m "初始化去重数据"
-git push origin gh-pages
-git checkout main
-```
-
-#### 3. 配置 Repository Secrets
-
-进入仓库 **Settings → Secrets and variables → Actions**，添加：
-
-| Secret | 说明 |
-|--------|------|
-| `DINGTALK_WEBHOOK_URL` | 钉钉机器人 Webhook 完整地址 |
-| `DINGTALK_SECRET` | 钉钉加签密钥 |
-
-可选：添加 **Variables**：
-
-| Variable | 说明 | 默认值 |
-|----------|------|--------|
-| `FILTER_KEYWORDS` | 筛选关键词 | `造价,审计,决算,财务,预算` |
-
-### 运行时间
-
-| Cron | UTC | 北京时间 |
-|------|-----|----------|
-| `0 0 * * *` | 00:00 | 08:00 |
-| `0 8 * * *` | 08:00 | 16:00 |
-
-### 数据持久化
-
-去重数据 `data/project_history.json` 存储在 `gh-pages` 分支。每次工作流执行时：
-1. 从 `main` 拉取代码
-2. 从 `gh-pages` 恢复去重数据
-3. 执行爬取和去重
-4. 将更新后的数据提交回 `gh-pages`
-
-### 手动触发
-
-在仓库 **Actions → 阳光平台监控 → Run workflow** 可手动触发一次运行。
-
-## Windows 定时任务
-
-以管理员身份运行 `deploy_schedule.bat`，会创建两个每日任务（09:30 / 21:30）。
-
-- 入口脚本：`run_monitor.bat`（自动定位项目根，日志写到 `logs/`）
-- 不再使用 `setup_task.py`（已移除）
-
-## 目录结构
-
-```
-wlpc-c1/
-├── .env.example        # 环境变量模板
-├── .gitignore
-├── requirements.txt
-├── deploy_schedule.bat # Windows 计划任务部署脚本
-├── run_monitor.bat     # Windows 批处理入口（自适配路径）
-├── README.md
-├── CLAUDE.md
-├── data/               # 运行数据（本地；GitHub Actions 用 gh-pages 分支持久化）
-│   └── project_history.json  # 项目去重历史
-├── logs/               # 运行日志（monitor.log、monitor_YYYY-MM-DD.log）
-└── src/
-    ├── config.py           # 配置管理 + 日志初始化
-    ├── main.py             # 主入口
-    ├── crawler.py          # 爬虫模块（Selenium）
-    ├── parser.py           # 解析模块（BS4 选择器）
-    ├── dedup.py            # 去重模块
-    └── dingtalk_notifier.py # 钉钉通知模块
-```
-
-## 部署到 GitHub 的前置准备
-
-1. 推送代码到 GitHub 仓库（默认分支 `main`）
-2. 创建 `gh-pages` 分支并提交一份空的 `data/project_history.json`（用于首次去重数据）
-3. 在 **Settings → Secrets and variables → Actions** 添加：
-   - `DINGTALK_WEBHOOK_URL`
-   - `DINGTALK_SECRET`
-4. 工作流会在每个 cron 触发时拉取 `gh-pages` 数据、执行爬虫、回写 `gh-pages`
-
-> ⚠️ 如果 `gh-pages` 分支不存在或权限被撤销，去重历史会丢失，钉钉可能收到重复推送。
+采集总数变化或不完整时重试，最终仍不完整会发送已采集的匹配项并报错。任务返回非零时检查日志和状态分支是否成功保存。钉钉成功确认后才标记已发送，失败批次下轮优先补发。若钉钉已接收但网络超时，或 Git 推送失败，可能重复通知。超过近三天的停机窗口需人工补查。网页结构变化导致采集失败时请检查 src/crawler.py。

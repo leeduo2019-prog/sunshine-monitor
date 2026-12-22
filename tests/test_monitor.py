@@ -1,0 +1,149 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+import crawler
+import gemini
+import main
+from config import DingTalkConfig, AppPaths, FilterConfig, GeminiConfig, chinaNow
+from dedup import loadHistory, unseen
+from dingtalk_notifier import render, batches, sendBatch
+from parser import parseProject
+
+
+def notice(key="1", name="工程审计服务"):
+    return parseProject(dict(id=key, businessName=name, releaseTime=1797921600000,
+                             noticeType=1, publishStatus=1, remarks="<p>预算20万元</p>"))
+
+
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for target in [
+            patch.object(AppPaths, "HISTORY_FILE", Path(tmp.name) / "state.json"),
+            patch.multiple(DingTalkConfig, WEBHOOK_URL="https://example.invalid/?token=test", SECRET="test"),
+            patch.object(FilterConfig, "KEYWORDS", ["审计"]),
+            patch.multiple(GeminiConfig, ENABLED=True, KEY="fake", MAX_CALLS=5, MAX_DETAILS=2),
+            patch("gemini.fillDetails"), patch("gemini.time.sleep"),
+        ]:
+            target.start()
+            self.addCleanup(target.stop)
+
+    def testRepeatedPage(self):
+        driver = Mock()
+        driver.execute_script.side_effect = [
+            {"rows": [{"id": key}], "size": 1, "page": 2, "total": 2} for key in ["1", "2"]
+        ]
+        self.assertEqual(crawler.readPage(driver, 2, ("1",))["rows"][0]["id"], "2")
+
+    def testSameName(self):
+        self.assertEqual(len(unseen([notice(), notice("2"), notice()], loadHistory())), 2)
+        self.assertIn("id=2&", notice("2")["url"])
+
+    def testLegacy(self):
+        item = notice()
+        item["date"] = chinaNow().date().isoformat()
+        AppPaths.HISTORY_FILE.write_text(json.dumps({item["name"]: item["date"]}))
+        self.assertEqual(unseen([item], loadHistory()), [])
+
+    def testInvalidState(self):
+        AppPaths.HISTORY_FILE.write_text("{")
+        with self.assertRaises(ValueError):
+            loadHistory()
+
+    @patch("main.sendBatch", side_effect=[False, True])
+    def testRetry(self, send):
+        self.assertFalse(main.deliver(loadHistory(), [notice()]))
+        state = loadHistory()
+        self.assertFalse(state["sent"])
+        self.assertNotIn("body", state["pending"]["1"])
+        self.assertTrue(main.deliver(state, []))
+        self.assertIn("1", loadHistory()["sent"])
+        self.assertFalse(loadHistory()["pending"])
+
+    @patch("main.sendStatus")
+    @patch("main.crawl", return_value=([], False))
+    def testPartial(self, crawl, status):
+        self.assertEqual(main.run(), 1)
+        self.assertIn("不完整", status.call_args.args[0])
+
+    @patch("gemini.requests.post")
+    def testNoKey(self, post):
+        GeminiConfig.KEY = ""
+        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+        post.assert_not_called()
+
+    @patch("gemini.requests.post")
+    def testLimit(self, post):
+        post.return_value.status_code = 429
+        self.assertEqual(len(gemini.selectProjects([notice(), notice("2", "家具")], {})), 1)
+        self.assertEqual(post.call_count, 1)
+
+    @patch("gemini.Gemini.ask", return_value=[0])
+    def testBadLength(self, ask):
+        GeminiConfig.MAX_DETAILS = 0
+        ignored = {}
+        self.assertEqual(len(gemini.selectProjects([notice(), notice("2")], ignored)), 2)
+        self.assertEqual(ignored, {})
+
+    @patch("gemini.requests.post")
+    def testSemanticAndEvidence(self, post):
+        def response(value):
+            result = Mock(status_code=200)
+            result.json.return_value = {"candidates": [{"finishReason": "STOP", "content": {
+                "parts": [{"text": json.dumps(value)}]}}]}
+            return result
+        post.side_effect = [response([2, 0, 0]), response({
+            "summary": "投资评审服务", "budget": "预算20万元", "qualification": "虚构条件"
+        })]
+        GeminiConfig.MAX_CALLS = 2
+        ignored = {}
+        items = gemini.selectProjects([notice("2", "投资评审"), notice(), notice("3", "家具")], ignored)
+        self.assertEqual([p["id"] for p in items], ["2", "1"])
+        self.assertIn("3", ignored)
+        self.assertIn("预算20万元", render(items[0]))
+        self.assertNotIn("虚构条件", render(items[0]))
+        self.assertEqual(post.call_count, 2)
+
+    def testRedaction(self):
+        self.assertEqual(gemini.publicText("服务范围。联系人：张三"), "服务范围。")
+
+    @patch("dingtalk_notifier.requests.post")
+    def testDingTalk(self, post):
+        post.return_value.json.return_value = {"errcode": 0}
+        self.assertTrue(sendBatch([notice()]))
+        body = json.loads(post.call_args.kwargs["data"])
+        self.assertIn("查看公告", body["markdown"]["text"])
+        post.return_value.json.return_value = {"errcode": 1}
+        self.assertFalse(sendBatch([notice()]))
+        self.assertGreater(len(list(batches([notice()] * 100))), 1)
+
+    @patch("main.sendBatch", return_value=True)
+    @patch("main.sendStatus", return_value=True)
+    @patch("main.crawl")
+    def testSecondRun(self, crawl, status, send):
+        GeminiConfig.ENABLED = False
+        crawl.return_value = ([notice(), notice("2", "办公家具")], True)
+        self.assertEqual(main.run(), 0)
+        self.assertEqual(main.run(), 0)
+        send.assert_called_once()
+        status.assert_called_once()
+
+    @patch("gemini.requests.post", side_effect=gemini.requests.Timeout)
+    def testTimeout(self, post):
+        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+
+    @patch("crawler.webdriver.Chrome")
+    @patch("crawler.collect")
+    def testBackfill(self, collect, chrome):
+        collect.side_effect = [([notice()], False), ([notice("2")], True)]
+        with patch.object(crawler.Config, "MAX_RETRIES", 2):
+            projects, complete = crawler.crawl()
+        self.assertTrue(complete)
+        self.assertEqual(len(projects), 2)
