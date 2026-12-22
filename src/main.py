@@ -104,7 +104,7 @@ def supplement(state, backlog):
 def run():
     state = loadHistory()
     hadPending = bool(state["pending"])
-    # A failed crawl before first delivery must leave the fallback eligible.
+    # A failed crawl before first delivery must leave the slot available for a retry.
     if not hadPending:
         projects, complete = crawl()
     try:
@@ -119,7 +119,7 @@ def run():
     candidates = unseen(projects, state)
     backlog = restoreBacklog(state, projects)
     sample = None
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.getenv("MONITOR_SOURCE") != "external":
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
         sample = next((p for p in projects if p["id"] in state["sent"]
                        and p["id"] not in state["summarized"] and p.get("body")), None)
     selected = selectProjects(candidates, state["ignored"], sample, backlog)

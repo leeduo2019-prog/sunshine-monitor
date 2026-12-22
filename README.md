@@ -39,15 +39,11 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 | AI_BATCH_SIZE | 3 | 单次请求合并 1 至 4 条公告，合计正文最多 16000 字符 |
 | AI_MAX_DETAILS | 16 | 每轮最多分析的候选正文数，受剩余调用次数限制 |
 
-## 外部调度与兜底
+## GitHub Actions 错峰调度
 
-[cron-job.org](https://cron-job.org/en/) 在北京时间 08:00、12:00、16:00、21:00 请求 GitHub workflow_dispatch。GitHub 自带 schedule 在相应小时的第 47 分钟兜底，避开整点。两种服务都可能延迟。只有完成外部配置后，整点请求才会生效。
+计划每天北京时间 08:47、12:47、16:47、21:47 运行，对应 UTC 表达式 `47 0,4,8,13 * * *`。GitHub 可能延迟创建运行。定时和手动运行均按 GitHub 创建时间归属最近已开始的时段，08:47 前归前一天 21:47。时段键保留日期和小时，例如 `2026-12-22-16` 表示 16:47 至 21:47 前。
 
-1. 在 cron-job.org Settings 生成 API Key。在 GitHub 生成细粒度令牌，只选择本仓库并授予 Actions 读写权限。令牌将保存在外部定时任务的 Authorization 请求头，勿复用个人登录凭据。
-2. 将两者分别写入仓库的 CRONJOB_API_KEY 和 MONITOR_DISPATCH_TOKEN 两个 Actions Secrets。运行 main 的 Configure external scheduler 一次，确认日志中的任务编号及下次执行时间。此工作流只创建或更新外部任务，不触发生产监控。轮换令牌后重新运行配置工作流。
-3. 在 cron-job.org 观察 HTTP 返回以及 GitHub Actions 中的实际执行。外部请求成功只代表 GitHub 接收请求。若外部账号停用或令牌失效，GitHub 兜底仍可运行。停用外部任务时应同时在外部控制台禁用任务并撤销专用令牌。
-
-以 GitHub 创建运行的北京时间归属最近一个时段，凌晨归前一日 21 点。排队后跨时段的旧运行跳过。相同时间段的外部、手动和兜底共用 gh-pages 的 data/monitor_slots.json。duplicate 表示时段已占用，expired 表示运行已过期。生产任务串行，开始 Gemini 或通知前必须成功推送时段记录，写入冲突时停止。保留最近 128 个时段，状态值为 claimed、success 或 failure。采集前置失败且没有待补发时可由兜底接管。占用后失败或中断不会在同一时段自动重试，需查看日志，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
+生产任务串行执行，共用 gh-pages 分支的 `data/monitor_slots.json`。duplicate 表示时段已占用，expired 表示排队后已跨时段。分析或通知前必须成功写入时段记录，写入冲突时停止。保留最近 128 个时段。占用前失败可以手动重试，占用后中断不会自动重跑，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
 
 ## Gemini 试用
 
