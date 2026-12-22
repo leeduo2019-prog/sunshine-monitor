@@ -7,12 +7,13 @@ from pathlib import Path
 
 BEIJING = timezone(timedelta(hours=8))
 HOURS = (8, 12, 16, 21)
+START_MINUTE = 47
 ROOT = Path("gh-pages-data")
 LEDGER = Path("data/monitor_slots.json")
 
 
 def slotKey(created):
-    local = created.astimezone(BEIJING)
+    local = created.astimezone(BEIJING) - timedelta(minutes=START_MINUTE)
     if local.hour < HOURS[0]:
         local -= timedelta(days=1)
         hour = HOURS[-1]

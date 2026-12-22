@@ -5,11 +5,6 @@ on:
     - cron: '47 0,4,8,13 * * *'
   workflow_dispatch:
     inputs:
-      source:
-        description: Trigger source
-        type: choice
-        options: [manual, external]
-        default: manual
       backfill_ids:
         description: "Previously sent IDs verified to lack summaries, comma separated"
         required: false
@@ -29,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      MONITOR_SOURCE: ${{ github.event_name == 'schedule' && 'fallback' || (inputs.source == 'external' && 'external' || 'manual') }}
+      MONITOR_SOURCE: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
         with:
