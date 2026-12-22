@@ -89,4 +89,5 @@ class GeminiConfig:
     KEY = os.getenv("GEMINI_API_KEY", "").strip()
     MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
     MAX_CALLS = int(os.getenv("AI_MAX_CALLS", "15"))
+    DETAIL_RESERVE = int(os.getenv("AI_DETAIL_RESERVE", "5"))
     MAX_DETAILS = int(os.getenv("AI_MAX_DETAILS", "8"))
