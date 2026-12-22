@@ -16,12 +16,19 @@ import slot
 
 
 class SlotTests(unittest.TestCase):
-    def testPaginationRetries(self):
-        from crawler import pageSize
-        sizes = [10, 20, 50, 100]
-        self.assertEqual([pageSize(sizes, 474, 100, i) for i in range(3)], [100, 50, 20])
-        self.assertEqual(pageSize(sizes, 474, 5, 1), 100)
-        self.assertEqual(pageSize(sizes, 1200, 5, 1), 100)
+    def testWindow(self):
+        from crawler import mergeWindow
+        cache = {}
+        def scan(ids, first="a", last="d", total=4):
+            return mergeWindow(cache, total, first, last, {i: {"id": i} for i in ids})
+        self.assertFalse(scan("abd")[1])
+        self.assertFalse(scan("acd", first="c")[1])
+        self.assertFalse(scan("acd", last="c")[1])
+        self.assertFalse(scan("acd", total=5)[1])
+        items, complete = scan("acd")
+        self.assertTrue(complete)
+        self.assertEqual({p["id"] for p in items}, set("abcd"))
+        self.assertFalse(scan("aed")[1])
 
     def testBoundaries(self):
         for hour, expected in [(0, "21-21"), (7, "21-21"), (8, "22-08"), (11, "22-08"),

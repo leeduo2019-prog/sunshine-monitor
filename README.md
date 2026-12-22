@@ -41,7 +41,7 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 ## 外部调度与兜底
 
-[cron-job.org](https://cron-job.org/en/) 在北京时间 08:00、12:00、16:00、21:00 请求 GitHub workflow_dispatch。GitHub 自带 schedule 在相应小时的第 37 分钟兜底，避开整点。两种服务都可能延迟。只有完成外部配置后，整点请求才会生效。
+[cron-job.org](https://cron-job.org/en/) 在北京时间 08:00、12:00、16:00、21:00 请求 GitHub workflow_dispatch。GitHub 自带 schedule 在相应小时的第 47 分钟兜底，避开整点。两种服务都可能延迟。只有完成外部配置后，整点请求才会生效。
 
 1. 在 cron-job.org Settings 生成 API Key。在 GitHub 生成细粒度令牌，只选择本仓库并授予 Actions 读写权限。令牌将保存在外部定时任务的 Authorization 请求头，勿复用个人登录凭据。
 2. 将两者分别写入仓库的 CRONJOB_API_KEY 和 MONITOR_DISPATCH_TOKEN 两个 Actions Secrets。运行 main 的 Configure external scheduler 一次，确认日志中的任务编号及下次执行时间。此工作流只创建或更新外部任务，不触发生产监控。轮换令牌后重新运行配置工作流。
@@ -70,4 +70,4 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 ## 运行维护
 
-采集总数变化或不完整时重试，最终仍不完整会发送已采集的匹配项并报错。任务返回非零时检查日志和状态分支是否成功保存。钉钉成功确认后才标记已发送，失败批次下轮优先补发。若钉钉已接收但网络超时，或 Git 推送失败，可能重复通知。超过近三天的停机窗口需人工补查。网页结构变化导致采集失败时请检查 src/crawler.py。
+采集总数变化或不完整时重试。只合并完整遍历、首尾两页 ID 集合相同且总数稳定的扫描，独立 ID 数必须与平台总数一致才算成功。最终仍不完整会发送已采集的匹配项并报错。任务返回非零时检查日志和状态分支是否成功保存。钉钉成功确认后才标记已发送，失败批次下轮优先补发。若钉钉已接收但网络超时，或 Git 推送失败，可能重复通知。超过近三天的停机窗口需人工补查。网页结构变化导致采集失败时请检查 src/crawler.py。
