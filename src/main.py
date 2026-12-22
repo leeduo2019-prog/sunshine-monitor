@@ -93,7 +93,8 @@ def run():
     backlog = restoreBacklog(state, projects)
     sample = None
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        sample = next((p for p in projects if p["id"] in state["sent"] and p.get("body")), None)
+        sample = next((p for p in projects if p["id"] in state["sent"]
+                       and p["id"] not in state["summarized"] and p.get("body")), None)
     selected = selectProjects(candidates, state["ignored"], sample, backlog)
     logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
     if not deliver(state, selected) or not supplement(state, backlog):
