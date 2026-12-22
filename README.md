@@ -25,7 +25,7 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 1. 在 gh-pages 分支保留 data/project_history.json。新部署初始化为空对象 `{}`。旧版名称历史会自动兼容，首次升级前建议备份，旧版本无法直接读取新格式。
 2. 配置 Actions Secrets 中的 DINGTALK_WEBHOOK_URL、DINGTALK_SECRET。授予工作流写入 gh-pages 的权限。
-3. 按需设置下表中同名的 Actions Variables。进入 Actions 手动运行一次会发送真实通知。定时任务使用默认分支，计划北京时间 08、12、16、21 时运行，实际启动可能延迟。
+3. 按需设置下表中同名的 Actions Variables。生产监控仅在 main 执行。手动运行受同一时段去重保护，未执行的时段会发送真实通知。
 4. 首次运行可能补发近三天的项目。旧历史只有名称和日期，同名且发布日期不晚于旧通知日的记录会暂时跳过。新记录按公告 ID 去重，保留 30 天。
 
 | 配置 | 默认值 | 用途 |
@@ -38,6 +38,16 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 | AI_DETAIL_RESERVE | 5 | 预留给正文的请求次数，包含重试，至少保留一次标题分类 |
 | AI_BATCH_SIZE | 3 | 单次请求合并 1 至 4 条公告，合计正文最多 16000 字符 |
 | AI_MAX_DETAILS | 16 | 每轮最多分析的候选正文数，受剩余调用次数限制 |
+
+## 外部调度与兜底
+
+[cron-job.org](https://cron-job.org/en/) 在北京时间 08:00、12:00、16:00、21:00 请求 GitHub workflow_dispatch。GitHub 自带 schedule 在相应小时的第 37 分钟兜底，避开整点。两种服务都可能延迟。只有完成外部配置后，整点请求才会生效。
+
+1. 在 cron-job.org Settings 生成 API Key。在 GitHub 生成细粒度令牌，只选择本仓库并授予 Actions 读写权限。令牌将保存在外部定时任务的 Authorization 请求头，勿复用个人登录凭据。
+2. 将两者分别写入仓库的 CRONJOB_API_KEY 和 MONITOR_DISPATCH_TOKEN 两个 Actions Secrets。运行 main 的 Configure external scheduler 一次，确认日志中的任务编号及下次执行时间。此工作流只创建或更新外部任务，不触发生产监控。轮换令牌后重新运行配置工作流。
+3. 在 cron-job.org 观察 HTTP 返回以及 GitHub Actions 中的实际执行。外部请求成功只代表 GitHub 接收请求。若外部账号停用或令牌失效，GitHub 兜底仍可运行。停用外部任务时应同时在外部控制台禁用任务并撤销专用令牌。
+
+以 GitHub 创建运行的北京时间归属最近一个时段，凌晨归前一日 21 点。排队后跨时段的旧运行跳过。相同时间段的外部、手动和兜底共用 gh-pages 的 data/monitor_slots.json。duplicate 表示时段已占用，expired 表示运行已过期。生产任务串行，开始 Gemini 或通知前必须成功推送时段记录，写入冲突时停止。保留最近 128 个时段，状态值为 claimed、success 或 failure。采集前置失败且没有待补发时可由兜底接管。占用后失败或中断不会在同一时段自动重试，需查看日志，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
 
 ## Gemini 试用
 
