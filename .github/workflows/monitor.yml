@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 0,4,8,13 * * *'
   workflow_dispatch:
+    inputs:
+      backfill_ids:
+        description: "Previously sent IDs verified to lack summaries, comma separated"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -47,7 +52,9 @@ jobs:
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
           AI_MAX_CALLS: ${{ vars.AI_MAX_CALLS || '15' }}
           AI_DETAIL_RESERVE: ${{ vars.AI_DETAIL_RESERVE || '5' }}
-          AI_MAX_DETAILS: ${{ vars.AI_MAX_DETAILS || '8' }}
+          AI_MAX_DETAILS: ${{ vars.AI_MAX_DETAILS || '16' }}
+          AI_BATCH_SIZE: ${{ vars.AI_BATCH_SIZE || '3' }}
+          BACKFILL_IDS: ${{ inputs.backfill_ids }}
         run: python src/main.py
       - name: Save pending and delivered notifications
         if: always() && steps.monitor.outcome != 'skipped'

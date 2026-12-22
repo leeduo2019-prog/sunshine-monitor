@@ -7,13 +7,17 @@ from config import AppPaths, chinaNow
 def loadHistory():
     path = AppPaths.HISTORY_FILE
     if not path.exists():
-        return {"sent": {}, "pending": {}, "legacy": {}, "ignored": {}}
-    state = json.loads(path.read_text(encoding="utf-8-sig"))
+        state = {}
+    else:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
     if "sent" not in state:
         state = {"legacy": state, "sent": {}, "pending": {}, "ignored": {}}
     cutoff = (chinaNow().date() - timedelta(days=30)).isoformat()
     for field in ("sent", "legacy", "ignored"):
         state[field] = {k: v for k, v in state[field].items() if v >= cutoff}
+    state["summarized"] = {k: v for k, v in state.get("summarized", {}).items() if k in state["sent"]}
+    state["backlog"] = {k: v for k, v in state.get("backlog", {}).items()
+                        if k in state["sent"] and k not in state["summarized"]}
     return state
 
 

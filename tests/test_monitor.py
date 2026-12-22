@@ -36,7 +36,7 @@ class MonitorTests(unittest.TestCase):
             patch.object(AppPaths, "HISTORY_FILE", Path(tmp.name) / "state.json"),
             patch.multiple(DingTalkConfig, WEBHOOK_URL="https://example.invalid/?token=test", SECRET="test"),
             patch.object(FilterConfig, "KEYWORDS", ["审计"]),
-            patch.multiple(GeminiConfig, ENABLED=True, KEY="fake", MAX_CALLS=5, MAX_DETAILS=2, DETAIL_RESERVE=2),
+            patch.multiple(GeminiConfig, ENABLED=True, KEY="fake", MAX_CALLS=5, MAX_DETAILS=2, DETAIL_RESERVE=2, BATCH_SIZE=3),
             patch("gemini.fillDetails"), patch("gemini.time.sleep"),
         ]:
             target.start()
@@ -101,9 +101,9 @@ class MonitorTests(unittest.TestCase):
 
     @patch("gemini.requests.post")
     def testSemanticAndEvidence(self, post):
-        post.side_effect = [response([2, 0, 0]), response({
+        post.side_effect = [response([2, 0, 0]), response([{"index": 0,
             "summary": "投资评审服务", "budget": "预算20万元", "qualification": "虚构条件"
-        })]
+        }])]
         GeminiConfig.MAX_CALLS = 2
         ignored = {}
         items = gemini.selectProjects([notice("2", "投资评审"), notice(), notice("3", "家具")], ignored)
@@ -199,3 +199,77 @@ class MonitorTests(unittest.TestCase):
         post.return_value = Mock(status_code=503, headers={})
         gemini.selectProjects([notice()], {})
         self.assertEqual(post.call_count, 4)
+
+    @patch("gemini.requests.post")
+    def testBatchOrderAndEvidence(self, post):
+        post.return_value = response([
+            {"index": 1, "summary": "第二项", "budget": "预算20万元"},
+            {"index": 0, "summary": "第一项", "budget": "预算20万元"},
+        ])
+        a, b = notice(), notice("2")
+        b["body"] = "法律咨询"
+        gemini.selectProjects([], {}, backlog=[a, b])
+        post.assert_called_once()
+        self.assertEqual(a["summary"], "第一项")
+        self.assertEqual(b["summary"], "第二项")
+        self.assertNotIn("budget", b)
+
+    @patch("gemini.requests.post")
+    def testAmbiguousAndMissingResults(self, post):
+        post.return_value = response([{"index": 0, "summary": "A"}, {"index": 0, "summary": "B"}])
+        items = [notice(), notice("2")]
+        gemini.selectProjects([], {}, backlog=items)
+        self.assertFalse(any("summary" in p for p in items))
+
+    def testUnreadableBodyRotates(self):
+        state = loadHistory()
+        state["sent"] = dict.fromkeys(["1", "2"], chinaNow().date().isoformat())
+        state["backlog"] = {k: main.metadata(notice(k)) for k in state["sent"]}
+        items = main.restoreBacklog(state, [])
+        GeminiConfig.MAX_DETAILS = 1
+        gemini.selectProjects([], {}, backlog=items)
+        main.supplement(state, items)
+        self.assertEqual(list(loadHistory()["backlog"]), ["2", "1"])
+
+    def testSizeLimit(self):
+        items = [dict(notice(str(i)), body="文" * 9000) for i in range(3)]
+        self.assertEqual(len(list(gemini.detailGroups(items))), 3)
+
+    @patch("main.sendBatch", side_effect=[True, False, True])
+    def testQueueSurvivesFailure(self, send):
+        item = notice()
+        self.assertTrue(main.deliver(loadHistory(), [item]))
+        state = loadHistory()
+        self.assertNotIn("body", state["backlog"]["1"])
+        self.assertFalse(unseen([item], state))
+        backlog = main.restoreBacklog(state, [])
+        backlog[0]["summary"] = "新增摘要"
+        self.assertFalse(main.supplement(state, backlog))
+        self.assertIn("1", loadHistory()["backlog"])
+        self.assertTrue(main.supplement(loadHistory(), backlog))
+        self.assertTrue(main.supplement(loadHistory(), backlog))
+        self.assertEqual(send.call_count, 3)
+        self.assertFalse(loadHistory()["backlog"])
+        self.assertNotIn("招标人", render(send.call_args.args[0][0]))
+
+    @patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch", "BACKFILL_IDS": "1,2,3,1"})
+    def testExplicitMigration(self):
+        state = loadHistory()
+        state["sent"] = {"1": "2026-12-22", "2": "2026-12-22"}
+        state["summarized"]["2"] = "2026-12-22"
+        rows = [notice(), notice("2"), notice("3")]
+        self.assertEqual([p["id"] for p in main.restoreBacklog(state, rows)], ["1"])
+
+    @patch("main.sendStatus")
+    @patch("main.sendBatch", return_value=True)
+    @patch("main.crawl")
+    @patch("gemini.requests.post")
+    def testCrossRun(self, post, crawl, send, status):
+        crawl.return_value = ([notice()], True)
+        post.side_effect = [response([2]), response({}), response({"summary": "成功"})]
+        self.assertEqual(main.run(), 0)
+        self.assertEqual(main.run(), 0)
+        self.assertEqual(main.run(), 0)
+        self.assertEqual(send.call_count, 2)
+        self.assertTrue(send.call_args.args[0][0]["supplement"])
+        self.assertIn("1", loadHistory()["summarized"])

@@ -141,6 +141,8 @@ def render(item):
         ("投标截止", "deadline"), ("筛选依据", "reason"),
         ("AI 摘要", "summary"), ("金额原文", "budget"), ("资格原文", "qualification"),
     ]
+    if item.get("supplement"):
+        fields = fields[-3:]
     for label, field in fields:
         if item.get(field):
             lines.append(f"- {label}：{safeText(item[field])}")
@@ -164,7 +166,8 @@ def batches(items):
 
 
 def sendBatch(items):
-    title = f"【阳光平台监控】{len(items)} 条待关注公告"
+    kind = "条公告补充分析" if items[0].get("supplement") else "条待关注公告"
+    title = f"【阳光平台监控】{len(items)} {kind}"
     text = "## " + title + "\n\n" + "\n\n".join(map(render, items))
     return DingTalkNotifier().send_markdown(title, text + "\n\n> 北京时间，AI 仅供参考，请核对公告原文。")
 
