@@ -2,9 +2,14 @@ name: 阳光平台监控
 
 on:
   schedule:
-    - cron: '0 0,4,8,13 * * *'
+    - cron: '47 0,4,8,13 * * *'
   workflow_dispatch:
     inputs:
+      source:
+        description: Trigger source
+        type: choice
+        options: [manual, external]
+        default: manual
       backfill_ids:
         description: "Previously sent IDs verified to lack summaries, comma separated"
         required: false
@@ -12,15 +17,19 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: monitor-crawl
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   crawl:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      MONITOR_SOURCE: ${{ github.event_name == 'schedule' && 'fallback' || (inputs.source == 'external' && 'external' || 'manual') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,20 +38,37 @@ jobs:
         with:
           ref: gh-pages
           path: gh-pages-data
+      - name: Check Beijing time slot
+        id: slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_CREATED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          export RUN_CREATED
+          python3 src/slot.py prepare
       - name: Restore notification state
+        if: steps.slot.outputs.decision == 'ready'
         run: |
           mkdir -p data
           cp gh-pages-data/data/project_history.json data/
+          git -C gh-pages-data config user.name "github-actions[bot]"
+          git -C gh-pages-data config user.email "github-actions[bot]@users.noreply.github.com"
       - uses: actions/setup-python@v5
+        if: steps.slot.outputs.decision == 'ready'
         with:
           python-version: '3.13'
           cache: pip
       - run: pip install -r requirements.txt
+        if: steps.slot.outputs.decision == 'ready'
       - run: python -m unittest discover -s tests -v
+        if: steps.slot.outputs.decision == 'ready'
       - uses: browser-actions/setup-chrome@v1
+        if: steps.slot.outputs.decision == 'ready'
       - name: Monitor
         id: monitor
+        if: steps.slot.outputs.decision == 'ready'
         env:
+          MONITOR_SLOT: ${{ steps.slot.outputs.key }}
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
           FILTER_KEYWORDS: ${{ vars.FILTER_KEYWORDS || '造价,审计,决算,财务,预算' }}
@@ -55,16 +81,18 @@ jobs:
           AI_MAX_DETAILS: ${{ vars.AI_MAX_DETAILS || '16' }}
           AI_BATCH_SIZE: ${{ vars.AI_BATCH_SIZE || '3' }}
           BACKFILL_IDS: ${{ inputs.backfill_ids }}
-        run: python src/main.py
-      - name: Save pending and delivered notifications
-        if: always() && steps.monitor.outcome != 'skipped'
-        working-directory: gh-pages-data
         run: |
-          cp ../data/project_history.json data/project_history.json
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add data/project_history.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore(monitor): persist notification state"
-            git push
-          fi
+          test -n "$MONITOR_SLOT"
+          python src/main.py
+      - name: Save notification state and slot outcome
+        if: always() && steps.monitor.outputs.claimed == 'true'
+        env:
+          MONITOR_SLOT: ${{ steps.slot.outputs.key }}
+          MONITOR_OUTCOME: ${{ steps.monitor.outcome }}
+        run: |
+          python src/slot.py finish
+          cp data/project_history.json gh-pages-data/data/project_history.json
+          cd gh-pages-data
+          git add data/project_history.json data/monitor_slots.json
+          git commit -m "chore(monitor): persist state for $MONITOR_SLOT"
+          git push origin HEAD:gh-pages

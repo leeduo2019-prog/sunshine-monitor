@@ -143,12 +143,12 @@ class MonitorTests(unittest.TestCase):
 
     @patch("crawler.webdriver.Chrome")
     @patch("crawler.collect")
-    def testBackfill(self, collect, chrome):
+    def testCompleteScanSupersedesPartial(self, collect, chrome):
         collect.side_effect = [([notice()], False), ([notice("2")], True)]
         with patch.object(crawler.Config, "MAX_RETRIES", 2):
             projects, complete = crawler.crawl()
         self.assertTrue(complete)
-        self.assertEqual(len(projects), 2)
+        self.assertEqual([p['id'] for p in projects], ['2'])
 
     @patch("gemini.requests.post")
     def testRecovery(self, post):

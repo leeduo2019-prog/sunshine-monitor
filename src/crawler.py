@@ -37,7 +37,20 @@ def readPage(driver, number, previous=()):
     return WebDriverWait(driver, timeout, poll_frequency=0.4).until(ready)
 
 
-def collect(driver, limit):
+def mergeWindow(windows, total, first, last, projects):
+    # Equal timestamps can shuffle rows at a page boundary between requests.
+    signature = (total, frozenset(first), frozenset(last))
+    merged = windows.setdefault(signature, {})
+    merged.update(projects)
+    logger.info("Stable window unique notices %s/%s", len(merged), total)
+    if len(merged) > total:
+        logger.warning("Window membership changed, discarding stale rows")
+        windows[signature] = projects.copy()
+        return list(projects.values()), False
+    return list(merged.values()), len(merged) == total
+
+
+def collect(driver, limit, windows):
     driver.get(Config.TARGET_URL)
     readPage(driver, 1)
     for label in ("采购公告", "近三天"):
@@ -54,7 +67,8 @@ def collect(driver, limit):
         data = readPage(driver, 1)
 
     if int(data["total"]) <= int(data["size"]):
-        return [parseProject(row) for row in data["rows"]], True
+        unique = {str(row["id"]): parseProject(row) for row in data["rows"]}
+        return list(unique.values()), len(unique) == int(data["total"])
     driver.find_element(By.CSS_SELECTOR, ".el-pagination__sizes input").click()
     choices = WebDriverWait(driver, 5).until(
         lambda d: [e for e in d.find_elements(By.CSS_SELECTOR, ".el-select-dropdown__item")
@@ -67,6 +81,7 @@ def collect(driver, limit):
         lambda d: (d.execute_script(SNAPSHOT) or {}).get("size") == size
     )
     data = readPage(driver, 1)
+    first = [str(row["id"]) for row in data["rows"]]
     projects = {}
     total = int(data["total"])
     for number in range(1, limit + 1):
@@ -80,7 +95,9 @@ def collect(driver, limit):
             return list(projects.values()), False
         if len(projects) == total:
             return list(projects.values()), True
-        if number == limit or number * int(data["size"]) >= int(data["total"]):
+        if number * int(data["size"]) >= total:
+            return mergeWindow(windows, total, first, [str(row["id"]) for row in rows], projects)
+        if number == limit:
             break
         previous = tuple(str(row["id"]) for row in rows)
         driver.find_element(By.CSS_SELECTOR, ".el-pagination .btn-next").click()
@@ -99,13 +116,16 @@ def browserOptions():
 def crawl():
     options = browserOptions()
     collected = {}
+    windows = {}
     for attempt in range(1, Config.MAX_RETRIES + 1):
         try:
             with webdriver.Chrome(options=options) as driver:
                 driver.set_page_load_timeout(Config.PAGE_LOAD_TIMEOUT)
-                items, complete = collect(driver, Config.MAX_PAGES)
+                items, complete = collect(driver, Config.MAX_PAGES, windows)
+                if complete:
+                    return items, True
                 collected.update((item["id"], item) for item in items)
-                if complete or attempt == Config.MAX_RETRIES:
+                if attempt == Config.MAX_RETRIES:
                     return list(collected.values()), complete
                 time.sleep(Config.RETRY_DELAY)
         except Exception:

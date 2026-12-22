@@ -8,6 +8,7 @@ from crawler import crawl
 from dedup import loadHistory, saveHistory, unseen
 from dingtalk_notifier import batches, sendBatch, sendStatus
 from gemini import selectProjects
+from slot import claim
 
 logger = logging.getLogger(__name__)
 
@@ -103,13 +104,22 @@ def supplement(state, backlog):
 def run():
     state = loadHistory()
     hadPending = bool(state["pending"])
-    if hadPending and not deliver(state, []):
+    # A failed crawl before first delivery must leave the fallback eligible.
+    if not hadPending:
+        projects, complete = crawl()
+    try:
+        claim()
+    except Exception:
+        logger.exception("Slot claim failed, skipping Gemini and DingTalk")
         return 1
-    projects, complete = crawl()
+    if hadPending:
+        if not deliver(state, []):
+            return 1
+        projects, complete = crawl()
     candidates = unseen(projects, state)
     backlog = restoreBacklog(state, projects)
     sample = None
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.getenv("MONITOR_SOURCE") != "external":
         sample = next((p for p in projects if p["id"] in state["sent"]
                        and p["id"] not in state["summarized"] and p.get("body")), None)
     selected = selectProjects(candidates, state["ignored"], sample, backlog)
