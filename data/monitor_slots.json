@@ -4,5 +4,11 @@
     "source": "schedule",
     "status": "success",
     "claim": "df19d81d96f84f27814a97a4ab7db40a"
+  },
+  "2026-12-23-08": {
+    "run": "51214526652",
+    "source": "workflow_dispatch",
+    "status": "claimed",
+    "claim": "c1bbb4f1e5914a18839b712218bf93a6"
   }
 }
