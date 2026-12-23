@@ -30,7 +30,7 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 | 配置 | 默认值 | 用途 |
 |---|---|---|
-| FILTER_KEYWORDS | 造价,审计,决算,财务,预算 | 标题或招标人命中即保留 |
+| FILTER_KEYWORDS | 造价,审计,决算,财务,预算 | 仓库变量可覆盖默认值。标题或招标人命中任一关键词即保留。 |
 | MAX_PAGES | 100 | 每轮每次尝试的页数上限，优先采用页面可选的最大分页 |
 | AI_ENABLED | false | 设为 true 且提供密钥后启用 |
 | GEMINI_MODEL | gemini-3.1-flash-lite | Gemini Developer API 模型 ID |
@@ -38,6 +38,8 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 | AI_DETAIL_RESERVE | 5 | 预留给正文的请求次数，包含重试，至少保留一次标题分类 |
 | AI_BATCH_SIZE | 3 | 单次请求合并 1 至 4 条公告，合计正文最多 16000 字符 |
 | AI_MAX_DETAILS | 16 | 每轮最多分析的候选正文数，受剩余调用次数限制 |
+
+当前 GitHub 仓库的 `FILTER_KEYWORDS` 已配置为 **审计、造价、预算、决算、结算、工程咨询、公安、法院、检察院**。调整时，在 **Settings → Secrets and variables → Actions → Variables** 中编辑该仓库变量，使用英文逗号分隔。
 
 ## GitHub Actions 错峰调度
 
