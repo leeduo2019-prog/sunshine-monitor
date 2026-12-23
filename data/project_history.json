@@ -86,7 +86,9 @@
     "1584967757789884417": "2026-12-23",
     "1584952755055304705": "2026-12-23",
     "1584957019588730881": "2026-12-23",
-    "1584947663022026753": "2026-12-23"
+    "1584947663022026753": "2026-12-23",
+    "1585236276864950272": "2026-12-23",
+    "1585225213916966913": "2026-12-23"
   },
   "pending": {},
   "ignored": {
@@ -599,97 +601,10 @@
     "1584930784720527361": "2026-12-23",
     "1584934660012732417": "2026-12-23",
     "1584906272352313345": "2026-12-23",
-    "1584882600940630016": "2026-12-23"
+    "1584882600940630016": "2026-12-23",
+    "1585236276864950272": "2026-12-23",
+    "1585225213916966913": "2026-12-23"
   },
-  "backlog": {
-    "1584881419163344896": {
-      "id": "1584881419163344896",
-      "name": "安全生产管理技术支持服务公开竞价采购公告",
-      "owner": "青岛华通静态交通产业运营集团有限责任公司",
-      "date": "2026-12-22",
-      "code": "GKJJCG20261222000005",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584881419163344896&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-25 14:00",
-      "registration": "2026-12-25 11:00",
-      "download": ""
-    },
-    "1584868463925751809": {
-      "id": "1584868463925751809",
-      "name": "2022年供水配套工程(三期)-驯虎山路(G204-萃元路)供水配套工程涉路施工监测项目竞争性磋商公告",
-      "owner": "青岛顺清源环境有限公司",
-      "date": "2026-12-22",
-      "code": "CGXXGS（TPCG）20261222000002",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584868463925751809&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2027-01-04 14:00",
-      "registration": "",
-      "download": ""
-    },
-    "1584628974331961345": {
-      "id": "1584628974331961345",
-      "name": "岗河头机务队房屋装饰装修工程公开竞价采购公告",
-      "owner": "莱西市水集街道岗河头村集体经济组织",
-      "date": "2026-12-22",
-      "code": "GKJJCG20261221000022",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584628974331961345&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-25 08:30",
-      "registration": "2026-12-25 08:15",
-      "download": ""
-    },
-    "1584623165204144128": {
-      "id": "1584623165204144128",
-      "name": "国省道公路检测及数据复核项目技术辅助服务采购信息公示（询比采购）公告",
-      "owner": "青岛公路工程试验检测有限公司",
-      "date": "2026-12-21",
-      "code": "CGXXGS（XBCG）20261221000002",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584623165204144128&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-29 13:30",
-      "registration": "",
-      "download": ""
-    },
-    "1584623359252197376": {
-      "id": "1584623359252197376",
-      "name": "青岛普通国省道交竣工验收、路面抗滑、路基、桥涵及交安设施检测评定技术辅助服务采购信息公示（询比采购）公告",
-      "owner": "青岛公路工程试验检测有限公司",
-      "date": "2026-12-21",
-      "code": "CGXXGS（XBCG）20261221000006",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584623359252197376&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-29 14:30",
-      "registration": "",
-      "download": ""
-    },
-    "1584623542509727745": {
-      "id": "1584623542509727745",
-      "name": "农村公路检测及数据复核项目技术辅助服务采购信息公示（询比采购）公告",
-      "owner": "青岛公路工程试验检测有限公司",
-      "date": "2026-12-21",
-      "code": "CGXXGS（XBCG）20261221000005",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584623542509727745&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-29 15:30",
-      "registration": "",
-      "download": ""
-    },
-    "1584957019588730881": {
-      "id": "1584957019588730881",
-      "name": "崂山区张村河中单元LS0704005-LS0704008地块（大宇项目）控规调整论证采购信息公示（谈判采购）公告",
-      "owner": "青岛崂山湾信开发建设有限公司",
-      "date": "2026-12-22",
-      "code": "CGXXGS（TPCG）20261222000003",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584957019588730881&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2027-01-04 14:00",
-      "registration": "",
-      "download": ""
-    },
-    "1584577600885956608": {
-      "id": "1584577600885956608",
-      "name": "企业品牌建设与发展战略规划服务项目询比采购公告",
-      "owner": "青岛高新运营管理有限公司",
-      "date": "2026-12-21",
-      "code": "CGXXGS（XBCG）20261221000001",
-      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1584577600885956608&noticeType=1&publishStatus=1&systemStatus=false",
-      "deadline": "2026-12-29 09:00",
-      "registration": "",
-      "download": ""
-    }
-  },
+  "backlog": {},
   "migrationDone": true
 }
