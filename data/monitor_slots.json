@@ -8,7 +8,7 @@
   "2026-12-23-08": {
     "run": "51214526652",
     "source": "workflow_dispatch",
-    "status": "claimed",
+    "status": "success",
     "claim": "c1bbb4f1e5914a18839b712218bf93a6"
   }
 }
