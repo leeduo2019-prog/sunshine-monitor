@@ -51,7 +51,7 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 [下载最新版 Excel](https://raw.githubusercontent.com/leeduo2019-prog/sunshine-monitor/gh-pages/data/historical-notices.xlsx)。表头可筛选和排序，原文通过公告链接查看。
 
-每轮采集取标题或招标人命中当前关键词的公告，按公告 ID 归档。归档独立于 Gemini 和钉钉结果，保留最初的 176 条历史公告与待核实记录。后续修改关键词只影响新增入档，已归档历史仍保留。每次打开最新版请使用同一个下载地址。
+每轮采集取标题或招标人命中当前关键词的公告，按公告 ID 归档。归档独立于 Gemini 和钉钉结果，保留最初的 176 条历史公告与待核实记录。后续修改关键词只影响新增入档，已归档历史仍保留。每次打开最新版请使用同一个下载地址。有命中公告的钉钉消息也会附上该链接。
 
 ## Gemini 试用
 

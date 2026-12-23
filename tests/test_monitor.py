@@ -121,9 +121,16 @@ class MonitorTests(unittest.TestCase):
     @patch("dingtalk_notifier.requests.post")
     def testDingTalk(self, post):
         post.return_value.json.return_value = {"errcode": 0}
-        self.assertTrue(sendBatch([notice()]))
-        body = json.loads(post.call_args.kwargs["data"])
-        self.assertIn("查看公告", body["markdown"]["text"])
+        self.assertTrue(sendBatch([]))
+        post.assert_not_called()
+        expectedLink = "[下载最新版历史公告 Excel](https://raw.githubusercontent.com/leeduo2019-prog/sunshine-monitor/gh-pages/data/historical-notices.xlsx)"
+        for supplement in (False, True):
+            self.assertTrue(sendBatch([dict(notice(), supplement=supplement)]))
+            body = json.loads(post.call_args.kwargs["data"])
+            text = body["markdown"]["text"]
+            self.assertIn("查看公告", text)
+            self.assertTrue(text.endswith(expectedLink))
+            self.assertEqual(text.count(expectedLink), 1)
         post.return_value.json.return_value = {"errcode": 1}
         self.assertFalse(sendBatch([notice()]))
         self.assertGreater(len(list(batches([notice()] * 100))), 1)
