@@ -47,6 +47,12 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 生产任务串行执行，共用 gh-pages 分支的 `data/monitor_slots.json`。duplicate 表示时段已占用，expired 表示排队后已跨时段。分析或通知前必须成功写入时段记录，写入冲突时停止。保留最近 128 个时段。占用前失败可以手动重试，占用后中断不会自动重跑，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
 
+## 下载历史命中公告
+
+[下载最新版 Excel](https://raw.githubusercontent.com/leeduo2019-prog/sunshine-monitor/gh-pages/data/historical-notices.xlsx)。表头可筛选和排序，原文通过公告链接查看。
+
+每轮采集取标题或招标人命中当前关键词的公告，按公告 ID 归档。归档独立于 Gemini 和钉钉结果，保留最初的 176 条历史公告与待核实记录。后续修改关键词只影响新增入档，已归档历史仍保留。每次打开最新版请使用同一个下载地址。
+
 ## Gemini 试用
 
 先确认[可用地区](https://ai.google.dev/gemini-api/docs/available-regions)、[定价](https://ai.google.dev/gemini-api/docs/pricing)、[额度](https://ai.google.dev/gemini-api/docs/rate-limits)及[数据条款](https://ai.google.dev/gemini-api/terms)。需要免费试用时请选择符合条件、未启用付费的项目。应用内次数控制不能替代计费控制。
