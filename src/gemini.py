@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from config import GeminiConfig as Config, chinaNow
+from config import GeminiConfig as Config
 from crawler import fillDetails
 from parser import matches
 
@@ -174,13 +174,13 @@ def analyzeGroup(client, group):
         applyAnalysis(item, body, indexed.get(index))
 
 
-def selectProjects(items, ignored, sample=None, backlog=None):
+def selectProjects(items, sample=None, backlog=None):
     client = Gemini()
-    backlog = backlog or []
+    backlog = [item for item in (backlog or []) if matches(item)]
     selected = {p["id"]: p for p in items if matches(p)}
     for item in selected.values():
         item["reason"] = "关键词命中"
-    queue = [p for p in items if p["id"] not in ignored or p["id"] in selected]
+    queue = list(selected.values())
     classified = 0
     analyzed = []
     attempted = set()
@@ -203,7 +203,7 @@ def selectProjects(items, ignored, sample=None, backlog=None):
                 item["_attempted"] = True
 
     def prioritize():
-        fresh = sorted(selected.values(), key=lambda p: p["reason"] != "AI 推荐")
+        fresh = sorted(selected.values(), key=lambda p: p["reason"] != "关键词命中，AI 推荐")
         # Alternate so a steady flow of new notices cannot starve older work.
         ordered = []
         for i in range(max(len(fresh), len(backlog))):
@@ -224,28 +224,25 @@ def selectProjects(items, ignored, sample=None, backlog=None):
             continue
         classified += len(group)
         for item, label in zip(group, labels):
-            key = item["id"]
-            if label:
-                selected[key] = item
-                item["reason"] = "AI 推荐" if label == 2 else "AI 建议复核"
-            elif key in selected:
-                item["reason"] = "关键词命中，AI 判断相关性低，请复核"
-            else:
-                ignored[key] = chinaNow().date().isoformat()
+            item["reason"] = {
+                0: "关键词命中，AI 建议复核",
+                1: "关键词命中，AI 建议关注",
+                2: "关键词命中，AI 推荐",
+            }[label]
         if not attempted and client.reserve:
             first = prioritize()[:min(Config.BATCH_SIZE, Config.MAX_DETAILS)]
             if len(first) == Config.BATCH_SIZE:
                 enrich(first)
 
-    result = sorted(selected.values(), key=lambda p: p["reason"] != "AI 推荐")
+    result = sorted(selected.values(), key=lambda p: p["reason"] != "关键词命中，AI 推荐")
     limit = max(0, min(Config.MAX_DETAILS - len(attempted), client.remaining * Config.BATCH_SIZE))
     enrich(prioritize()[:limit])
-    if not result and not backlog and sample and limit and client.available("detail"):
+    if not result and not backlog and sample and matches(sample) and limit and client.available("detail"):
         enrich([sample.copy()])
         logger.info("Manual detail sample only, excluded from notifications")
-    logger.info("Gemini calls=%d retries=%d classified=%d/%d semantic_only=%d "
+    logger.info("Gemini calls=%d retries=%d classified=%d/%d "
                 "details=%d summaries=%d budgets=%d qualifications=%d",
                 client.calls, client.retries, classified, len(queue),
-                sum(not matches(item) for item in result), len(analyzed),
+                len(analyzed),
                 *(sum(bool(p.get(field)) for p in analyzed) for field in FIELDS))
     return result
