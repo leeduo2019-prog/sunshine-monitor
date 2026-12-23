@@ -1,6 +1,34 @@
 {
   "rows": [
     {
+      "id": "1585236276864950272",
+      "title": "云南玉溪江川20MW 电站工程结算复核框架协议采购采购信息公示（框架协议采购）公告",
+      "owner": "青岛城市建设投资（集团）有限责任公司",
+      "date": "2026-12-23",
+      "deadline": "2026-12-24 11:00",
+      "budget": "采购预算14695.83元",
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1585236276864950272&noticeType=1&publishStatus=1&systemStatus=false",
+      "hits": [
+        "结算"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
+      "id": "1585225213916966913",
+      "title": "聘请外部审计公司对中转补贴及2026年国内腹舱激励政策申报材料进行审核项目公开竞价采购公告",
+      "owner": "青岛机场物流发展有限公司",
+      "date": "2026-12-23",
+      "deadline": "2026-12-28 10:00",
+      "budget": null,
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1585225213916966913&noticeType=1&publishStatus=1&systemStatus=false",
+      "hits": [
+        "审计"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
       "id": "1584940681264701441",
       "title": "2026年青岛啤酒(菏泽)有限公司财务报告审计类竞价采购公告",
       "owner": "青岛啤酒（菏泽）有限公司",
