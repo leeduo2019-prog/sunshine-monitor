@@ -20,7 +20,7 @@
   "2026-12-23-21": {
     "run": "51375847152",
     "source": "schedule",
-    "status": "claimed",
+    "status": "success",
     "claim": "91237903454f4beb8d832578a4fbfafc"
   }
 }
