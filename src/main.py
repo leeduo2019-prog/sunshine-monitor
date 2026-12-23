@@ -6,7 +6,8 @@ import sys
 from config import GeminiConfig, CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
 from crawler import crawl
 from dedup import loadHistory, saveHistory, unseen
-from dingtalk_notifier import batches, sendBatch, sendStatus
+from dingtalk_notifier import batches, sendBatch
+from parser import matches
 from gemini import selectProjects
 from slot import claim
 
@@ -21,10 +22,13 @@ def metadata(item):
 
 def deliver(state, selected):
     pending = state["pending"]
+    for key, item in list(pending.items()):
+        if not matches(item):
+            del pending[key]
     messages = dict(pending)
     for item in selected:
         key = item["id"]
-        if key in state["sent"]:
+        if key in state["sent"] or not matches(item):
             continue
         pending[key] = metadata(item)
         messages[key] = item
@@ -72,14 +76,21 @@ def restoreBacklog(state, projects):
             queue.setdefault(key, metadata(current[key]))
     if seeds:
         state["migrationDone"] = True
+    eligible = []
+    for key, item in list(queue.items()):
+        notice = current.get(key, item)
+        if matches(notice):
+            eligible.append(dict(notice))
+        else:
+            del queue[key]
     saveHistory(state)
-    logger.info("Analysis queue start=%d", len(queue))
-    return [dict(current.get(key, item)) for key, item in queue.items()]
+    logger.info("Analysis queue start=%d", len(eligible))
+    return eligible
 
 
 def supplement(state, backlog):
     ready = [dict(item, supplement=True) for item in backlog
-             if item.get("summary") and item["id"] in state["backlog"]
+             if matches(item) and item.get("summary") and item["id"] in state["backlog"]
              and item["id"] not in state["summarized"]]
     # Give untried entries priority over unavailable bodies on the next run.
     for item in backlog:
@@ -121,16 +132,14 @@ def run():
     sample = None
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
         sample = next((p for p in projects if p["id"] in state["sent"]
-                       and p["id"] not in state["summarized"] and p.get("body")), None)
-    selected = selectProjects(candidates, state["ignored"], sample, backlog)
+                       and p["id"] not in state["summarized"] and p.get("body") and matches(p)), None)
+    selected = selectProjects(candidates, sample, backlog)
     logger.info("Collected %d, unseen %d, selected %d", len(projects), len(candidates), len(selected))
     if not deliver(state, selected) or not supplement(state, backlog):
         return 1
     if not complete:
-        sendStatus(f"采集不完整，已获取 {len(projects)} 条公告。请检查翻页和 MAX_PAGES。")
+        logger.error("Incomplete crawl: %d notices collected", len(projects))
         return 1
-    if not selected and not backlog and not hadPending:
-        return 0 if sendStatus(f"近三天共检查 {len(projects)} 条采购公告，本轮无新增匹配。") else 1
     return 0
 
 
@@ -144,7 +153,6 @@ def main():
         return run()
     except Exception:
         logger.exception("Monitor failed")
-        sendStatus("监控异常，采集或通知可能不完整，请核查运行日志。")
         return 1
 
 

@@ -74,44 +74,46 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("1", loadHistory()["sent"])
         self.assertFalse(loadHistory()["pending"])
 
-    @patch("main.sendStatus")
+    @patch("main.sendBatch")
     @patch("main.crawl", return_value=([], False))
-    def testPartial(self, crawl, status):
+    def testPartial(self, crawl, send):
         self.assertEqual(main.run(), 1)
-        self.assertIn("不完整", status.call_args.args[0])
+        send.assert_not_called()
 
     @patch("gemini.requests.post")
     def testNoKey(self, post):
         GeminiConfig.KEY = ""
-        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+        self.assertEqual(len(gemini.selectProjects([notice()])), 1)
         post.assert_not_called()
 
     @patch("gemini.requests.post")
     def testLimit(self, post):
         post.return_value = Mock(status_code=429, headers={"Retry-After": "120"})
-        self.assertEqual(len(gemini.selectProjects([notice(), notice("2", "家具")], {})), 1)
+        self.assertEqual(len(gemini.selectProjects([notice(), notice("2", "家具")])), 1)
         self.assertEqual(post.call_count, 1)
 
     @patch("gemini.Gemini.ask", return_value=[0])
     def testBadLength(self, ask):
         GeminiConfig.MAX_DETAILS = 0
-        ignored = {}
-        self.assertEqual(len(gemini.selectProjects([notice(), notice("2")], ignored)), 2)
-        self.assertEqual(ignored, {})
+        self.assertEqual(len(gemini.selectProjects([notice(), notice("2")])), 2)
 
     @patch("gemini.requests.post")
-    def testSemanticAndEvidence(self, post):
-        post.side_effect = [response([2, 0, 0]), response([{"index": 0,
+    def testKeywordGateAndEvidence(self, post):
+        post.side_effect = [response([2]), response({
             "summary": "投资评审服务", "budget": "预算20万元", "qualification": "虚构条件"
-        }])]
+        })]
         GeminiConfig.MAX_CALLS = 2
-        ignored = {}
-        items = gemini.selectProjects([notice("2", "投资评审"), notice(), notice("3", "家具")], ignored)
-        self.assertEqual([p["id"] for p in items], ["2", "1"])
-        self.assertIn("3", ignored)
+        items = gemini.selectProjects([notice("2", "投资评审"), notice(), notice("3", "家具")])
+        self.assertEqual([p["id"] for p in items], ["1"])
         self.assertIn("预算20万元", render(items[0]))
         self.assertNotIn("虚构条件", render(items[0]))
         self.assertEqual(post.call_count, 2)
+
+    @patch("gemini.requests.post")
+    def testNoAiCallForNonmatchingNotice(self, post):
+        item = notice("2", "办公用品")
+        self.assertEqual(gemini.selectProjects([item], sample=item, backlog=[item]), [])
+        post.assert_not_called()
 
     def testRedaction(self):
         self.assertEqual(gemini.publicText("服务范围。联系人：张三"), "服务范围。")
@@ -127,19 +129,17 @@ class MonitorTests(unittest.TestCase):
         self.assertGreater(len(list(batches([notice()] * 100))), 1)
 
     @patch("main.sendBatch", return_value=True)
-    @patch("main.sendStatus", return_value=True)
     @patch("main.crawl")
-    def testSecondRun(self, crawl, status, send):
+    def testSecondRun(self, crawl, send):
         GeminiConfig.ENABLED = False
         crawl.return_value = ([notice(), notice("2", "办公家具")], True)
         self.assertEqual(main.run(), 0)
         self.assertEqual(main.run(), 0)
         send.assert_called_once()
-        status.assert_called_once()
 
     @patch("gemini.requests.post", side_effect=gemini.requests.Timeout)
     def testTimeout(self, post):
-        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+        self.assertEqual(len(gemini.selectProjects([notice()])), 1)
 
     @patch("crawler.webdriver.Chrome")
     @patch("crawler.collect")
@@ -154,7 +154,7 @@ class MonitorTests(unittest.TestCase):
     def testRecovery(self, post):
         post.side_effect = [Mock(status_code=503, headers={}), gemini.requests.Timeout(),
                             response([2]), response({"summary": "财务审计"})]
-        result = gemini.selectProjects([notice()], {})
+        result = gemini.selectProjects([notice()])
         self.assertEqual(result[0]["summary"], "财务审计")
         self.assertEqual(post.call_count, 4)
 
@@ -162,42 +162,43 @@ class MonitorTests(unittest.TestCase):
     def testReservedDetail(self, post):
         post.side_effect = [Mock(status_code=503, headers={})] * 3 + [
             response({"summary": "造价审核"})]
-        result = gemini.selectProjects([notice()], {})
+        result = gemini.selectProjects([notice()])
         self.assertEqual(result[0]["summary"], "造价审核")
         self.assertEqual(post.call_count, 4)
 
     @patch("gemini.requests.post")
     def testTotalBudget(self, post):
         post.return_value = Mock(status_code=503, headers={})
-        gemini.selectProjects([notice(), notice("2")], {})
+        gemini.selectProjects([notice(), notice("2")])
         self.assertEqual(post.call_count, 5)
 
     @patch("gemini.requests.post")
     def testRateLimitBackoff(self, post):
+        GeminiConfig.MAX_DETAILS = 0
         post.side_effect = [Mock(status_code=429, headers={"Retry-After": "44"}), response([0])]
         with patch("gemini.time.monotonic", return_value=10), patch("gemini.time.sleep") as sleep:
-            gemini.selectProjects([notice("2", "家具")], {})
+            gemini.selectProjects([notice("2", "工程审计")])
             sleep.assert_called_with(44)
 
     @patch("gemini.requests.post")
     def testManualSampleDoesNotResend(self, post):
         sample = notice()
         post.return_value = response({"summary": "财务服务"})
-        self.assertEqual(gemini.selectProjects([], {}, sample), [])
+        self.assertEqual(gemini.selectProjects([], sample=sample), [])
         self.assertNotIn("summary", sample)
         post.assert_called_once()
 
     @patch("gemini.requests.post")
     def testAuthFailure(self, post):
         post.return_value.status_code = 403
-        self.assertEqual(len(gemini.selectProjects([notice()], {})), 1)
+        self.assertEqual(len(gemini.selectProjects([notice()])), 1)
         post.assert_called_once()
 
     @patch("gemini.requests.post")
     def testThreeRetries(self, post):
         GeminiConfig.MAX_DETAILS = 0
         post.return_value = Mock(status_code=503, headers={})
-        gemini.selectProjects([notice()], {})
+        gemini.selectProjects([notice()])
         self.assertEqual(post.call_count, 4)
 
     @patch("gemini.requests.post")
@@ -208,7 +209,7 @@ class MonitorTests(unittest.TestCase):
         ])
         a, b = notice(), notice("2")
         b["body"] = "法律咨询"
-        gemini.selectProjects([], {}, backlog=[a, b])
+        gemini.selectProjects([], backlog=[a, b])
         post.assert_called_once()
         self.assertEqual(a["summary"], "第一项")
         self.assertEqual(b["summary"], "第二项")
@@ -218,7 +219,7 @@ class MonitorTests(unittest.TestCase):
     def testAmbiguousAndMissingResults(self, post):
         post.return_value = response([{"index": 0, "summary": "A"}, {"index": 0, "summary": "B"}])
         items = [notice(), notice("2")]
-        gemini.selectProjects([], {}, backlog=items)
+        gemini.selectProjects([], backlog=items)
         self.assertFalse(any("summary" in p for p in items))
 
     def testUnreadableBodyRotates(self):
@@ -227,7 +228,7 @@ class MonitorTests(unittest.TestCase):
         state["backlog"] = {k: main.metadata(notice(k)) for k in state["sent"]}
         items = main.restoreBacklog(state, [])
         GeminiConfig.MAX_DETAILS = 1
-        gemini.selectProjects([], {}, backlog=items)
+        gemini.selectProjects([], backlog=items)
         main.supplement(state, items)
         self.assertEqual(list(loadHistory()["backlog"]), ["2", "1"])
 
@@ -274,12 +275,11 @@ class MonitorTests(unittest.TestCase):
         rows = [notice(), notice("2"), notice("3")]
         self.assertEqual([p["id"] for p in main.restoreBacklog(state, rows)], ["1"])
 
-    @patch("main.sendStatus")
     @patch("main.sendBatch", return_value=True)
     @patch("main.crawl")
     @patch("gemini.requests.post")
     @patch.dict("os.environ", {"GITHUB_EVENT_NAME": "workflow_dispatch", "BACKFILL_IDS": ""})
-    def testCrossRun(self, post, crawl, send, status):
+    def testCrossRun(self, post, crawl, send):
         crawl.return_value = ([notice()], True)
         post.side_effect = [response([2]), response({}), response({"summary": "成功"})]
         self.assertEqual(main.run(), 0)
@@ -289,3 +289,17 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(post.call_count, 3)
         self.assertTrue(send.call_args.args[0][0]["supplement"])
         self.assertIn("1", loadHistory()["summarized"])
+
+    @patch("main.sendBatch")
+    def testUnmatchedNoticesNeverSent(self, send):
+        state = loadHistory()
+        item = notice("9", "办公家具")
+        state["pending"]["9"] = main.metadata(item)
+        state["backlog"]["9"] = main.metadata(item)
+        state["sent"]["9"] = chinaNow().date().isoformat()
+        self.assertTrue(main.deliver(state, [item, notice("10", "办公桌")]))
+        self.assertTrue(main.supplement(state, [dict(item, summary="不匹配")]))
+        self.assertEqual(main.restoreBacklog(state, []), [])
+        self.assertEqual(loadHistory()["pending"], {})
+        self.assertEqual(loadHistory()["backlog"], {})
+        send.assert_not_called()
