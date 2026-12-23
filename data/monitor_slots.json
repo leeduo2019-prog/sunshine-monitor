@@ -10,5 +10,11 @@
     "source": "workflow_dispatch",
     "status": "success",
     "claim": "c1bbb4f1e5914a18839b712218bf93a6"
+  },
+  "2026-12-23-12": {
+    "run": "51267365301",
+    "source": "schedule",
+    "status": "claimed",
+    "claim": "5ab197223f5a4770b935d15704c372f8"
   }
 }
