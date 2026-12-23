@@ -3,6 +3,9 @@ name: 阳光平台监控
 on:
   schedule:
     - cron: '47 0,4,8,13 * * *'
+  push:
+    branches: [main]
+    paths: [archive/seed.json]
   workflow_dispatch:
     inputs:
       backfill_ids:
@@ -20,7 +23,7 @@ concurrency:
 
 jobs:
   crawl:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -63,6 +66,7 @@ jobs:
         id: monitor
         if: steps.slot.outputs.decision == 'ready'
         env:
+          MONITOR_ARCHIVE_STAGE: data/archive-staged.json
           MONITOR_SLOT: ${{ steps.slot.outputs.key }}
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
@@ -80,6 +84,7 @@ jobs:
           test -n "$MONITOR_SLOT"
           python src/main.py
       - name: Save notification state and slot outcome
+        id: saved
         if: always() && steps.monitor.outputs.claimed == 'true'
         env:
           MONITOR_SLOT: ${{ steps.slot.outputs.key }}
@@ -91,3 +96,29 @@ jobs:
           git add data/project_history.json data/monitor_slots.json
           git commit -m "chore(monitor): persist state for $MONITOR_SLOT"
           git push origin HEAD:gh-pages
+      - name: Publish notice archive
+        if: always() && steps.saved.outcome == 'success'
+        run: bash archive/publish.sh
+
+  bootstrap_archive:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: gh-pages-data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Publish the initial archive
+        run: |
+          git -C gh-pages-data config user.name "github-actions[bot]"
+          git -C gh-pages-data config user.email "github-actions[bot]@users.noreply.github.com"
+          bash archive/publish.sh

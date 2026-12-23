@@ -3,6 +3,7 @@ import logging
 import os
 import sys
 
+from notice_archive import stageNotices
 from config import GeminiConfig, CrawlerConfig, DingTalkConfig, FilterConfig, chinaNow, setup_logging
 from crawler import crawl
 from dedup import loadHistory, saveHistory, unseen
@@ -127,6 +128,7 @@ def run():
         if not deliver(state, []):
             return 1
         projects, complete = crawl()
+    stageNotices(projects)
     candidates = unseen(projects, state)
     backlog = restoreBacklog(state, projects)
     sample = None
