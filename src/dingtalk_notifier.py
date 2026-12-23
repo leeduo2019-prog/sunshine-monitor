@@ -165,11 +165,17 @@ def batches(items):
         yield batch
 
 
+ARCHIVE_DOWNLOAD_URL = "https://raw.githubusercontent.com/leeduo2019-prog/sunshine-monitor/gh-pages/data/historical-notices.xlsx"
+
+
 def sendBatch(items):
+    if not items:
+        return True
     kind = "条公告补充分析" if items[0].get("supplement") else "条待关注公告"
     title = f"【阳光平台监控】{len(items)} {kind}"
     text = "## " + title + "\n\n" + "\n\n".join(map(render, items))
-    return DingTalkNotifier().send_markdown(title, text + "\n\n> 北京时间，AI 仅供参考，请核对公告原文。")
+    footer = f"> 北京时间，AI 仅供参考，请核对公告原文。\n\n[下载最新版历史公告 Excel]({ARCHIVE_DOWNLOAD_URL})"
+    return DingTalkNotifier().send_markdown(title, f"{text}\n\n{footer}")
 
 
 def sendStatus(message):
