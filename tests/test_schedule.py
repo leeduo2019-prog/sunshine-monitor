@@ -29,25 +29,31 @@ class SlotTests(unittest.TestCase):
         self.assertFalse(scan("aed")[1])
 
     def testBoundaries(self):
-        for hour, expected in [(0, "21-21"), (7, "21-21"), (8, "22-08"), (11, "22-08"),
-                               (12, "22-12"), (16, "22-16"), (21, "22-21")]:
-            dt = datetime(2026, 12, 22, hour, 47, tzinfo=slot.BEIJING)
+        for hour, expected in [(0, "21-16"), (7, "21-16"), (8, "22-08"), (12, "22-08"),
+                               (15, "22-08"), (16, "22-16"), (21, "22-16")]:
+            dt = datetime(2026, 12, 22, hour, tzinfo=slot.BEIJING)
             self.assertEqual(slot.slotKey(dt), "2026-12-" + expected)
 
     def testMinuteBoundary(self):
-        for hour, previous in [(8, "21-21"), (12, "22-08"), (16, "22-12"), (21, "22-16")]:
-            before = datetime(2026, 12, 22, hour, 46, 59, tzinfo=slot.BEIJING)
-            self.assertEqual(slot.slotKey(before), "2026-12-" + previous)
-            self.assertEqual(slot.slotKey(before + timedelta(seconds=1)), f"2026-12-22-{hour:02d}")
+        for hour, previous in [(8, "21-16"), (16, "22-08")]:
+            boundary = datetime(2026, 12, 22, hour, tzinfo=slot.BEIJING)
+            self.assertEqual(slot.slotKey(boundary - timedelta(seconds=1)), "2026-12-" + previous)
+            self.assertEqual(slot.slotKey(boundary), f"2026-12-22-{hour:02d}")
 
     def testDelayedAndDuplicate(self):
-        dt = datetime.fromisoformat("2026-12-22T08:47:00+00:00")
+        dt = datetime.fromisoformat("2026-12-22T08:00:00+00:00")
         key, decision = slot.plan(dt, dt, {})
         self.assertEqual(decision, "ready")
         retry = dt + timedelta(minutes=37)
         for outcome in ["success", "failure", "claimed"]:
             self.assertEqual(slot.plan(retry, retry, {key: outcome}), (key, "duplicate"))
-        self.assertEqual(slot.plan(dt, dt + timedelta(hours=5), {})[1], "expired")
+        self.assertEqual(slot.plan(dt, dt + timedelta(hours=16), {})[1], "expired")
+
+    def testLegacyClaimsCoverRestoredWindows(self):
+        day = "2026-12-22"
+        self.assertTrue(slot.slotTaken(f"{day}-08", {f"{day}-12": {}}))
+        self.assertTrue(slot.slotTaken(f"{day}-16", {f"{day}-21": {}}))
+        self.assertFalse(slot.slotTaken(f"{day}-16", {f"{day}-12": {}}))
 
     @patch("main.selectProjects")
     @patch("main.deliver")
