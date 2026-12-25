@@ -44,7 +44,7 @@
   "2026-12-25-16": {
     "run": "51807305819",
     "source": "schedule",
-    "status": "claimed",
+    "status": "success",
     "claim": "3d1a1bd2f8c6457790f19fccc0312bb8"
   }
 }
