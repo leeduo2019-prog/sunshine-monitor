@@ -1,6 +1,34 @@
 {
   "rows": [
     {
+      "id": "1585956826607788032",
+      "title": "2027年-甘肃公司-2027年甘肃工厂造价咨询项目-维修项目造价中介机构服务竞价采购公告",
+      "owner": "青岛啤酒(甘肃)农垦股份有限公司",
+      "date": "2026-12-25",
+      "deadline": null,
+      "budget": null,
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1585956826607788032&noticeType=1&publishStatus=2&systemStatus=false",
+      "hits": [
+        "造价"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
+      "id": "1585951463258157057",
+      "title": "2027年青岛啤酒(扬州)有限公司维修项目造价中介机构服务竞价采购公告",
+      "owner": "青岛啤酒（扬州）有限公司",
+      "date": "2026-12-25",
+      "deadline": null,
+      "budget": null,
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1585951463258157057&noticeType=1&publishStatus=2&systemStatus=false",
+      "hits": [
+        "造价"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
       "id": "1585619398109962241",
       "title": "商服公司工程结算审计采购项目公开竞价采购公告",
       "owner": "青岛国际机场集团商务服务有限公司",
