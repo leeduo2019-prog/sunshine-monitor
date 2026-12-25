@@ -34,5 +34,11 @@
     "source": "schedule",
     "status": "success",
     "claim": "8b72bdd6978a42999a642e8bf5a9c054"
+  },
+  "2026-12-25-08": {
+    "run": "51732030200",
+    "source": "schedule",
+    "status": "claimed",
+    "claim": "1dc737b3fd124065a16136947f071cae"
   }
 }
