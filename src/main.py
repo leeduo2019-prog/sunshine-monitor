@@ -132,7 +132,8 @@ def run():
     candidates = unseen(projects, state)
     backlog = restoreBacklog(state, projects)
     sample = None
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+    if (os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and os.getenv("MONITOR_SOURCE") != "external"):
         sample = next((p for p in projects if p["id"] in state["sent"]
                        and p["id"] not in state["summarized"] and p.get("body") and matches(p)), None)
     selected = selectProjects(candidates, sample, backlog)

@@ -2,13 +2,19 @@ name: 阳光平台监控
 
 on:
   schedule:
-    - cron: '0 0 * * *'
-    - cron: '0 8 * * *'
+    # Fallback only: GitHub's scheduler is best-effort and can be hours late.
+    # The cron-job.org job dispatches the 08:00 / 16:00 Beijing slots on time.
+    - cron: '47 0,8 * * *'
   push:
     branches: [main]
     paths: [archive/seed.json]
   workflow_dispatch:
     inputs:
+      source:
+        description: Trigger source
+        type: choice
+        options: [manual, external]
+        default: manual
       backfill_ids:
         description: "Previously sent IDs verified to lack summaries, comma separated"
         required: false
@@ -28,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      MONITOR_SOURCE: ${{ github.event_name }}
+      MONITOR_SOURCE: ${{ github.event_name == 'schedule' && 'fallback' || (inputs.source == 'external' && 'external' || 'manual') }}
     steps:
       - uses: actions/checkout@v4
         with:

@@ -100,3 +100,24 @@ class SlotTests(unittest.TestCase):
                     slot.claim()
                 self.assertEqual(conflict.exception.cmd[1], "push")
             self.assertEqual((root / "output").read_text().count("claimed=true"), 1)
+
+    @patch("main.stageNotices")
+    @patch("main.supplement", return_value=True)
+    @patch("main.deliver", return_value=True)
+    @patch("main.selectProjects", return_value=[])
+    @patch("main.restoreBacklog", return_value=[])
+    @patch("main.claim")
+    @patch("main.crawl")
+    @patch("main.loadHistory")
+    def testExternalDispatchIsNotManualSample(self, loadHistory, crawl, claim, restoreBacklog,
+                                               selectProjects, deliver, supplement, stageNotices):
+        item = {"id": "1", "name": "工程审计服务", "owner": "招标人", "date": "2026-12-22",
+                "body": "正文"}
+        crawl.return_value = ([item], True)
+        for source, expected in (("manual", item), ("external", None)):
+            loadHistory.return_value = {"pending": {}, "sent": {"1": "2026-12-22"}, "summarized": {},
+                                        "backlog": {}, "ignored": {}, "legacy": {}}
+            with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch",
+                                        "MONITOR_SOURCE": source}):
+                self.assertEqual(main.run(), 0)
+            self.assertIs(selectProjects.call_args.args[1], expected)
