@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: write
-  actions: read
 
 concurrency:
   group: monitor-crawl
@@ -27,8 +26,6 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      MONITOR_SOURCE: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,39 +34,23 @@ jobs:
         with:
           ref: gh-pages
           path: gh-pages-data
-      - name: Check Beijing time slot
-        id: slot
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TRIGGER_CRON: ${{ github.event.schedule }}
-        run: |
-          RUN_CREATED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          export RUN_CREATED
-          python3 src/slot.py prepare
       - name: Restore notification state
-        if: steps.slot.outputs.decision == 'ready'
         run: |
           mkdir -p data
           cp gh-pages-data/data/project_history.json data/
           git -C gh-pages-data config user.name "github-actions[bot]"
           git -C gh-pages-data config user.email "github-actions[bot]@users.noreply.github.com"
       - uses: actions/setup-python@v5
-        if: steps.slot.outputs.decision == 'ready'
         with:
           python-version: '3.13'
           cache: pip
       - run: pip install -r requirements.txt
-        if: steps.slot.outputs.decision == 'ready'
       - run: python -m unittest discover -s tests -v
-        if: steps.slot.outputs.decision == 'ready'
       - uses: browser-actions/setup-chrome@v1
-        if: steps.slot.outputs.decision == 'ready'
       - name: Monitor
         id: monitor
-        if: steps.slot.outputs.decision == 'ready'
         env:
           MONITOR_ARCHIVE_STAGE: data/archive-staged.json
-          MONITOR_SLOT: ${{ steps.slot.outputs.key }}
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_SECRET: ${{ secrets.DINGTALK_SECRET }}
           FILTER_KEYWORDS: ${{ vars.FILTER_KEYWORDS || '造价,审计,决算,财务,预算' }}
@@ -82,22 +63,20 @@ jobs:
           AI_MAX_DETAILS: ${{ vars.AI_MAX_DETAILS || '16' }}
           AI_BATCH_SIZE: ${{ vars.AI_BATCH_SIZE || '3' }}
           BACKFILL_IDS: ${{ inputs.backfill_ids }}
-        run: |
-          test -n "$MONITOR_SLOT"
-          python src/main.py
-      - name: Save notification state and slot outcome
+        run: python src/main.py
+      - name: Save notification state
         id: saved
-        if: always() && steps.monitor.outputs.claimed == 'true'
-        env:
-          MONITOR_SLOT: ${{ steps.slot.outputs.key }}
-          MONITOR_OUTCOME: ${{ steps.monitor.outcome }}
+        if: always() && steps.monitor.outcome != 'skipped'
         run: |
-          python src/slot.py finish
           cp data/project_history.json gh-pages-data/data/project_history.json
           cd gh-pages-data
-          git add data/project_history.json data/monitor_slots.json
-          git commit -m "chore(monitor): persist state for $MONITOR_SLOT"
-          git push origin HEAD:gh-pages
+          git add data/project_history.json
+          if git diff --cached --quiet; then
+            echo "No notification state changes"
+          else
+            git commit -m "chore(monitor): persist notification state"
+            git push origin HEAD:gh-pages
+          fi
       - name: Publish notice archive
         if: always() && steps.saved.outcome == 'success'
         run: bash archive/publish.sh

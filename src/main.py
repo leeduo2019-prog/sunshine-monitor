@@ -10,7 +10,6 @@ from dedup import loadHistory, saveHistory, unseen
 from dingtalk_notifier import batches, sendBatch
 from parser import matches
 from gemini import selectProjects
-from slot import claim
 
 logger = logging.getLogger(__name__)
 
@@ -116,14 +115,8 @@ def supplement(state, backlog):
 def run():
     state = loadHistory()
     hadPending = bool(state["pending"])
-    # A failed crawl before first delivery must leave the slot available for a retry.
     if not hadPending:
         projects, complete = crawl()
-    try:
-        claim()
-    except Exception:
-        logger.exception("Slot claim failed, skipping Gemini and DingTalk")
-        return 1
     if hadPending:
         if not deliver(state, []):
             return 1
