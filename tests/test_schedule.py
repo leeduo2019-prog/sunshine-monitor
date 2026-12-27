@@ -46,8 +46,11 @@ class ScheduleTests(unittest.TestCase):
         deliver.assert_called_once()
 
     def testWorkflowHasNoSlotGate(self):
+        markers = ("slot.py", "steps.slot.outputs", "monitor_slots.json", "claimed", "MONITOR_SLOT")
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            for marker in markers:
+                self.assertNotIn(marker, text, f"{path.name} still mentions {marker}")
         text = (ROOT / ".github/workflows/monitor.yml").read_text(encoding="utf-8")
-        for marker in ("slot.py", "steps.slot.outputs", "monitor_slots.json", "claimed", "MONITOR_SLOT"):
-            self.assertNotIn(marker, text)
         monitor = text.split("- name: Monitor\n", 1)[1].split("- name: Save notification state\n", 1)[0]
         self.assertNotIn("if:", monitor)
