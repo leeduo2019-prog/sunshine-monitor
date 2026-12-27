@@ -43,9 +43,19 @@ Windows 计划任务沿用 deploy_schedule.bat 和 run_monitor.bat，使用 PATH
 
 ## GitHub Actions 定时运行
 
-计划每天北京时间 08:00、16:00 运行，对应 UTC 的两条独立 cron。GitHub 可能延迟创建运行。定时和手动运行均按 GitHub 创建时间归属最近已开始的时段，08:00 前归前一天 16:00。运行日志记录 GitHub 为定时事件提供的 cron 表达式。
+计划每天北京时间 08:00、16:00 运行。GitHub Actions 自带的 `schedule` 是尽力而为（best-effort）：高负载时可能延迟数小时，也可能漏跑，不能依赖它准点。因此准点触发交给外部定时器 [cron-job.org](https://cron-job.org/en/) 调用 GitHub `workflow_dispatch`（`source=external`）；GitHub 自己的定时只作为兜底（北京时间 08:47、16:47），延迟时仍可能补上，但不保证时间。
 
-生产任务串行执行，共用 gh-pages 分支的 `data/monitor_slots.json`。duplicate 表示时段已占用，expired 表示排队后已跨时段。分析或通知前必须成功写入时段记录，写入冲突时停止。保留最近 128 个时段。占用前失败可以手动重试，占用后中断不会自动重跑，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
+### 启用外部定时器（配置一次）
+
+1. 在 cron-job.org 注册并生成 API Key。
+2. 在 GitHub 生成仅限本仓库的 fine-grained token，授予 **Actions: Read and write** 权限。
+3. 把两者分别保存为仓库 Actions Secrets：`CRONJOB_API_KEY`、`MONITOR_DISPATCH_TOKEN`。不要写进仓库文件或聊天记录；派发令牌会保存在 cron-job.org 任务的请求头里。
+4. 在 `main` 分支手动运行一次 **Configure external scheduler** 工作流，确认日志出现 `Verified cron-job.org job ... Asia/Shanghai hours=(8, 16)` 以及下次执行时间。该工作流只创建或更新外部任务，不会触发监控。
+5. 之后在 cron-job.org 控制台查看任务状态和 HTTP 返回，并在 GitHub Actions 中确认真实运行时间。外部请求成功只表示 GitHub 已接收派发；GitHub 仍可能排队或延迟执行。轮换 `MONITOR_DISPATCH_TOKEN` 后重新运行配置工作流；停用外部任务时同时在 cron-job.org 关闭任务并撤销该令牌。
+
+没有配置这两个 Secrets 时，外部定时器不会生效，只剩不保证准时的 GitHub 兜底。
+
+定时（外部、兜底）与手动运行共用 gh-pages 分支的 `data/monitor_slots.json`。时段按 GitHub 创建运行的北京时间归属最近已开始的整点：08:00–16:00 属于当天 `-08`，16:00–次日 08:00 属于当天 `-16`，08:00 前归前一天 16:00。`duplicate` 表示时段已占用，`expired` 表示排队后已跨时段。分析或通知前必须成功写入时段记录，写入冲突时停止。保留最近 128 个时段。占用前采集失败可以重试，占用后中断不会自动重跑，下一时段按已保存的通知状态继续。Windows 本地任务不共享此锁，请勿并行部署。
 
 ## 下载历史命中公告
 
