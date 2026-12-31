@@ -1,6 +1,48 @@
 {
   "rows": [
     {
+      "id": "1588264506921082880",
+      "title": "集团2026年年报审计服务采购公开招标公告",
+      "owner": "青岛环海湾投资发展集团有限公司",
+      "date": "2026-12-31",
+      "deadline": "2027-01-21 14:30",
+      "budget": "招标控制价：600805.41元",
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1588264506921082880&noticeType=1&publishStatus=1&systemStatus=false",
+      "hits": [
+        "审计"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
+      "id": "1588231445485416448",
+      "title": "2027年度渭南公司-维修项目造价中介机构服务 -维修项目造价咨询服务项目竞价采购公告",
+      "owner": "青岛啤酒渭南有限责任公司",
+      "date": "2026-12-31",
+      "deadline": null,
+      "budget": null,
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1588231445485416448&noticeType=1&publishStatus=2&systemStatus=false",
+      "hits": [
+        "造价"
+      ],
+      "basis": "标题",
+      "origin": "定时或手动采集"
+    },
+    {
+      "id": "1588229103469948928",
+      "title": "2027年供热管网改造工程交通影响评价服务及调流方案编制竞争性磋商公告",
+      "owner": "山东午马工程咨询管理有限公司",
+      "date": "2026-12-31",
+      "deadline": "2027-01-11 15:30",
+      "budget": "预算金额：498800.00元",
+      "url": "https://www.qdygcg.com/web-portal/#/trade-info-detail?id=1588229103469948928&noticeType=1&publishStatus=1&systemStatus=false",
+      "hits": [
+        "工程咨询"
+      ],
+      "basis": "招标人",
+      "origin": "定时或手动采集"
+    },
+    {
       "id": "1588127401456721920",
       "title": "海投集团资产零星维修项目造价咨询服务公开竞价采购公告",
       "owner": "青岛海洋投资集团有限公司",
